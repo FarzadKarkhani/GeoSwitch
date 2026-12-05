@@ -37,17 +37,17 @@ jobs:
       - name: Unit tests
         run: swift test --parallel
 
-      - name: Build universal app (arm64 + x86_64) and ad-hoc sign
+      - name: Build app (Apple silicon) and ad-hoc sign
         run: scripts/build-app.sh "$VERSION"
 
-      - name: Check architectures
+      - name: Check architecture
         run: |
           for f in dist/GeoSwitch.app/Contents/MacOS/GeoSwitch dist/bin/GeoSwitchHelper dist/bin/geoswitchctl; do
             archs="$(lipo -archs "$f")"; echo "$f: $archs"
-            [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || { echo "not universal: $f" >&2; exit 1; }
+            [[ "$archs" == "arm64" ]] || { echo "not arm64: $f" >&2; exit 1; }
           done
 
-      - name: Helper smoke test (universal binary)
+      - name: Helper smoke test
         run: scripts/smoke-test.sh dist/bin/GeoSwitchHelper dist/bin/geoswitchctl
 
       - name: Package DMG
@@ -69,7 +69,7 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           ## GeoSwitch $VERSION
 
-          Local macOS country-based kill switch. Universal binary (Apple silicon + Intel), macOS 13 or later.
+          Local macOS country-based kill switch. For Apple silicon Macs, macOS 13 or later.
 
           **Install:** open the DMG, drag GeoSwitch to Applications, then use System Settings > Privacy & Security > Open Anyway on first launch (the app is ad-hoc signed, not notarized). See the README for the full steps.
 

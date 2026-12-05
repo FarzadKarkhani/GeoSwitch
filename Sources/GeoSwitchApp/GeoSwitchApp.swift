@@ -37,8 +37,8 @@ struct GeoSwitchApp: App {
 
         Window("GeoSwitch", id: "main") {
             MainView(model: model)
-                .frame(minWidth: 560, minHeight: 600)
+                .frame(minWidth: 420, idealWidth: 440, maxWidth: 520, minHeight: 560)
         }
-        .defaultSize(width: 720, height: 860)
+        .defaultSize(width: 440, height: 780)
     }
 }

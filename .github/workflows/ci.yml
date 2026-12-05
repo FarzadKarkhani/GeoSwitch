@@ -15,15 +15,8 @@ permissions:
 
 jobs:
   build-test:
-    name: Build and test (${{ matrix.label }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-15, label: "macOS 15, Apple silicon" }
-          - { runner: macos-15-intel, label: "macOS 15, Intel" }
-          - { runner: macos-26, label: "macOS 26, Apple silicon" }
+    name: Build and test
+    runs-on: macos-15   # Apple silicon
     steps:
       - uses: actions/checkout@v7
       - name: Toolchain
@@ -38,15 +31,8 @@ jobs:
         run: swift build --product GeoSwitchHelper && swift build --product geoswitchctl && swift build --product GeoSwitchApp
 
   smoke-helper:
-    name: Helper smoke test (${{ matrix.label }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-15, label: "macOS 15, Apple silicon" }
-          - { runner: macos-15-intel, label: "macOS 15, Intel" }
-          - { runner: macos-26, label: "macOS 26, Apple silicon" }
+    name: Helper smoke test
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - name: Build helper and CLI
@@ -61,17 +47,17 @@ jobs:
         run: scripts/smoke-test.sh "$RUNNER_TEMP/bin/GeoSwitchHelper" "$RUNNER_TEMP/bin/geoswitchctl"
 
   package:
-    name: Package (universal app, DMG, screenshots)
+    name: Package (app, DMG, screenshots)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-      - name: Build universal app and sign ad hoc
+      - name: Build app (arm64) and sign ad hoc
         run: scripts/build-app.sh 0.0.0-ci
-      - name: Check architectures
+      - name: Check the build
         run: |
           for f in dist/GeoSwitch.app/Contents/MacOS/GeoSwitch dist/bin/GeoSwitchHelper dist/bin/geoswitchctl; do
             archs="$(lipo -archs "$f")"; echo "$f: $archs"
-            [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || { echo "not universal: $f" >&2; exit 1; }
+            [[ "$archs" == "arm64" ]] || { echo "not arm64: $f" >&2; exit 1; }
           done
           codesign -dv dist/GeoSwitch.app 2>&1 | head -5
           plutil -p dist/GeoSwitch.app/Contents/Info.plist | grep -E "LSMinimumSystemVersion|CFBundleIdentifier"
