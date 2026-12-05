@@ -15,6 +15,12 @@ public enum Policy {
     /// Detector preference when picking the displayed IP/country.
     static let primaryOrder: [DetectorID] = [.cloudflareV4, .countryIs, .ipinfo, .cloudflareV6]
 
+    /// The observation shown as "the" current IP and country.
+    public static func primaryObservation(in observations: [Observation]) -> Observation? {
+        let successes = observations.filter { $0.isSuccess }
+        return primaryOrder.compactMap { id in successes.first { $0.detector == id } }.first
+    }
+
     public static func isForbidden(country: String, config: Config) -> Bool {
         let listed = config.countries.contains(country)
         switch config.mode {
@@ -72,7 +78,7 @@ public enum Policy {
 }
 
 /// What the user sees as "the current identity" of the connection.
-public struct Snapshot: Equatable, Sendable {
+public struct Snapshot: Codable, Equatable, Sendable {
     public var ipv4: String?
     public var ipv6: String?
     public var country: String?

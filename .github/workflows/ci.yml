@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Build and test (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, label: "Apple silicon" }
+          - { runner: macos-15-intel, label: "Intel" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          swift --version
+      - name: Unit tests
+        run: swift test --parallel
+      - name: Build all products (debug)
+        run: swift build --product GeoSwitchHelper && swift build --product geoswitchctl && swift build --product GeoSwitchApp
+
+  smoke-helper:
+    name: Helper smoke test (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, label: "Apple silicon" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build helper and CLI
+        run: |
+          swift build -c release --product GeoSwitchHelper
+          swift build -c release --product geoswitchctl
+          BIN="$(swift build -c release --show-bin-path)"
+          mkdir -p "$RUNNER_TEMP/bin"
+          cp "$BIN/GeoSwitchHelper" "$BIN/geoswitchctl" "$RUNNER_TEMP/bin/"
+          codesign --force --sign - "$RUNNER_TEMP/bin/GeoSwitchHelper"
+      - name: Smoke test
+        run: scripts/smoke-test.sh "$RUNNER_TEMP/bin/GeoSwitchHelper" "$RUNNER_TEMP/bin/geoswitchctl"
