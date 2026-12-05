@@ -22,6 +22,11 @@ struct MenuBarContent: View {
         }
         Divider()
         Button("Check now") { model.checkNow() }.disabled(model.connection != .running)
+        if model.connection == .running, model.isBlocking, model.isStrict, model.pausedUntil == nil {
+            Button("Pause blocking for 60 s") { model.pause(seconds: 60) }
+        } else if model.pausedUntil != nil {
+            Button("Resume blocking now") { model.endPause() }
+        }
         Toggle("Protection", isOn: Binding(get: { model.config.protectionEnabled }, set: { v in model.update { $0.protectionEnabled = v } }))
             .disabled(model.connection != .running)
         Button("Unblock everything") { model.unblockEverything() }

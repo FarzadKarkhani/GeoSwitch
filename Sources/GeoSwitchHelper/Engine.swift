@@ -30,7 +30,7 @@ enum Trigger: Int, Comparable {
 
 /// Owns the monitoring loop and every change to /etc/hosts and pf.
 final class Engine {
-    static let version = "1.0.0"
+    static let version = "1.1.0"
     private static let reresolveInterval: TimeInterval = 120
     private static let maxAddressesPerFamily = 512
 
@@ -46,6 +46,7 @@ final class Engine {
     private var firewallActive = false
     private var lastQuery: [DetectorID: Date] = [:]
     private var lastResolve = Date.distantPast
+    private var lastAllowResolve = Date.distantPast
     private var resolvedDomains: [String] = []
     private var lastRules = ""
 
@@ -102,6 +103,8 @@ final class Engine {
 
     // MARK: IPC-facing API
 
+    private var pausedNow: Bool { (state.pausedUntil ?? .distantPast) > Date() }
+
     func status() -> HelperStatus {
         withLock {
             let obs = DetectorID.allCases.compactMap { latest[$0] }
@@ -122,7 +125,8 @@ final class Engine {
                 firewallActive: firewallActive,
                 blockedAddressCount: state.blockedV4.count + state.blockedV6.count,
                 lastEventID: state.lastEventID,
-                warnings: warnings.keys.sorted().compactMap { warnings[$0] }
+                warnings: warnings.keys.sorted().compactMap { warnings[$0] },
+                pausedUntil: pausedNow ? state.pausedUntil : nil
             )
         }
     }
@@ -135,7 +139,7 @@ final class Engine {
         var blocking = false
         withLock {
             state.config = c
-            needsRelease = !c.protectionEnabled || c.domains.isEmpty
+            needsRelease = !c.protectionEnabled || !c.hasTargets
             blocking = state.blocking
             persist()
             addEvent(.info, "Settings updated.")
@@ -146,6 +150,27 @@ final class Engine {
             DispatchQueue.global().async { [self] in reapplyCurrent() }
         }
         requestCheck(.config)
+    }
+
+    /// Lifts the block for `seconds` so a VPN or proxy can reconnect or change country, then checks again.
+    /// 0 ends a pause early. Protection stays on, so nothing stays unblocked by accident.
+    func pause(seconds: Int) throws {
+        guard (0...Config.maxPauseSeconds).contains(seconds) else {
+            throw ValidationError.invalid("A pause lasts between 0 and \(Config.maxPauseSeconds) seconds.")
+        }
+        if seconds == 0 {
+            withLock { state.pausedUntil = nil; persist(); addEvent(.info, "Pause ended early. Checking again.") }
+            requestCheck(.manual)
+            return
+        }
+        let until = Date().addingTimeInterval(Double(seconds))
+        withLock {
+            state.pausedUntil = until
+            persist()
+            addEvent(.info, "Blocking paused for \(seconds) s so a VPN or proxy can reconnect. GeoSwitch checks again afterwards.")
+        }
+        releaseBlock(reason: "Paused so a VPN or proxy can reconnect. GeoSwitch checks again when the time is up.", notify: false)
+        cond.lock(); nextDue = until; cond.signal(); cond.unlock()
     }
 
     func unblockAll() {
@@ -164,8 +189,16 @@ final class Engine {
         withLock { checking = true }
         defer { withLock { checking = false } }
 
+        withLock {
+            if let p = state.pausedUntil, p <= Date() {
+                state.pausedUntil = nil
+                persist()
+                addEvent(.info, "Pause is over. Checking again.")
+            }
+        }
+        let paused = withLock { pausedNow }
         let cfg0 = withLock { state.config }
-        let canBlock = cfg0.protectionEnabled && !cfg0.domains.isEmpty
+        let canBlock = cfg0.protectionEnabled && cfg0.hasTargets && !paused
         if trigger.blocksFirst && cfg0.failClosed && canBlock { precautionBlock(trigger: trigger) }
         if trigger.settleDelay > 0 { Thread.sleep(forTimeInterval: trigger.settleDelay) }
 
@@ -180,16 +213,20 @@ final class Engine {
             if verdict.disagreement { warnings["disagree"] = "Detectors report different countries." } else { warnings["disagree"] = nil }
         }
 
-        if verdict.forbidden {
+        if verdict.forbidden && !paused {
             applyBlock(reason: verdict.reason, trigger: trigger)
+        } else if paused {
+            releaseBlock(reason: "Paused so a VPN or proxy can reconnect. GeoSwitch checks again when the time is up.", notify: false)
         } else {
             releaseBlock(reason: verdict.reason, notify: true)
         }
 
         let interval = withLock { Double(state.config.intervalSeconds) }
         let retry = verdict.unknownLocation && cfg.protectionEnabled
+        var delay = retry ? min(interval, 3) : interval
+        if let end = withLock({ state.pausedUntil }), end > Date() { delay = min(delay, max(0.5, end.timeIntervalSinceNow)) }
         cond.lock()
-        nextDue = Date().addingTimeInterval(retry ? min(interval, 3) : interval)
+        nextDue = Date().addingTimeInterval(delay)
         cond.unlock()
     }
 
@@ -256,9 +293,11 @@ final class Engine {
     private func precautionBlock(trigger: Trigger) {
         systemLock.lock(); defer { systemLock.unlock() }
         let (cfg, already) = withLock { (state.config, state.blocking) }
-        guard !already else { return }
+        guard !already, !withLock({ pausedNow }) else { return }
         syncHosts(domains: cfg.domains)
-        if cfg.firewallLayer {
+        if cfg.blockScope == .everything {
+            syncStrictFirewall(refresh: false)
+        } else if cfg.firewallLayer {
             let known = withLock { (state.blockedV4.isEmpty && state.blockedV6.isEmpty) ? (state.knownV4, state.knownV6) : (state.blockedV4, state.blockedV6) }
             withLock { state.blockedV4 = known.0; state.blockedV6 = known.1 }
             syncFirewall(v4: known.0, v6: known.1, previous: ([], []))
@@ -276,10 +315,12 @@ final class Engine {
     private func applyBlock(reason: String, trigger: Trigger) {
         systemLock.lock(); defer { systemLock.unlock() }
         let (cfg, wasBlocking, wasPrecaution) = withLock { (state.config, state.blocking, state.precautionary) }
-        guard cfg.protectionEnabled, !cfg.domains.isEmpty else { return }
+        guard cfg.protectionEnabled, cfg.hasTargets, !withLock({ pausedNow }) else { return }
 
         syncHosts(domains: cfg.domains)
-        if cfg.firewallLayer {
+        if cfg.blockScope == .everything {
+            syncStrictFirewall(refresh: !wasBlocking || wasPrecaution || Date().timeIntervalSince(lastAllowResolve) > Engine.reresolveInterval)
+        } else if cfg.firewallLayer {
             let needResolve = !wasBlocking || wasPrecaution
                 || Date().timeIntervalSince(lastResolve) > Engine.reresolveInterval
                 || resolvedDomains != cfg.domains
@@ -315,7 +356,9 @@ final class Engine {
             if !wasBlocking || state.reason != reason { state.reason = reason }
             persist()
             if !wasBlocking || wasPrecaution {
-                addEvent(.blocked, "Blocked \(cfg.domains.count) domain\(cfg.domains.count == 1 ? "" : "s"). \(reason)", notify: true)
+                let what = cfg.blockScope == .everything ? "Blocked all internet traffic"
+                    : "Blocked \(cfg.domains.count) domain\(cfg.domains.count == 1 ? "" : "s")"
+                addEvent(.blocked, "\(what). \(reason)", notify: true)
             }
         }
     }
@@ -359,9 +402,13 @@ final class Engine {
     private func restoreBlock() {
         systemLock.lock(); defer { systemLock.unlock() }
         let (cfg, v4, v6) = withLock { (state.config, state.blockedV4, state.blockedV6) }
-        guard cfg.protectionEnabled, !cfg.domains.isEmpty else { return }
+        guard cfg.protectionEnabled, cfg.hasTargets, !withLock({ pausedNow }) else { return }
         syncHosts(domains: cfg.domains)
-        if cfg.firewallLayer { syncFirewall(v4: v4, v6: v6, previous: (v4, v6)) }
+        if cfg.blockScope == .everything {
+            syncStrictFirewall(refresh: false)
+        } else if cfg.firewallLayer {
+            syncFirewall(v4: v4, v6: v6, previous: (v4, v6))
+        }
         withLock { addEvent(.info, "Restored the previous block after the helper started.") }
     }
 
@@ -390,6 +437,46 @@ final class Engine {
             releaseFirewall()
             return
         }
+        loadAnchor(rules: PFRuleBuilder.rules(ipv4: v4, ipv6: v6),
+                   newV4: v4.filter { !previous.0.contains($0) },
+                   newV6: v6.filter { !previous.1.contains($0) })
+    }
+
+    /// "Block everything": refuses all outbound traffic except loopback, the local network and the addresses
+    /// GeoSwitch itself needs (location checks, DNS). Nothing else can leave, so a proxy or VPN cannot carry blocked traffic.
+    private func syncStrictFirewall(refresh: Bool) {
+        let allow = strictAllowAddresses(refresh: refresh)
+        loadAnchor(rules: PFRuleBuilder.strictRules(allowV4: allow.v4, allowV6: allow.v6), newV4: [], newV6: [])
+    }
+
+    /// Detector and DNS-resolver addresses that must stay reachable so the location can still be checked.
+    private func strictAllowAddresses(refresh: Bool) -> (v4: [String], v6: [String]) {
+        var found = DetectorCatalog.protectedAddresses
+        if refresh {
+            found.formUnion(DNSResolver.resolve(domains: DetectorCatalog.hostnames).addresses)
+            found.formUnion(protectedDetectorHostAddresses())
+            lastAllowResolve = Date()
+        }
+        let (old4, old6) = withLock { (state.allowV4, state.allowV6) }
+        // Keep earlier results too: CDN addresses rotate, and an extra allowed address of a detector costs nothing.
+        var v4 = Set(old4), v6 = Set(old6)
+        for a in found {
+            if let c = IPUtil.canonicalIPv4(a) { v4.insert(c) } else if let c = IPUtil.canonicalIPv6(a) { v6.insert(c) }
+        }
+        let protected4 = Set(DetectorCatalog.protectedAddresses.compactMap { IPUtil.canonicalIPv4($0) })
+        let protected6 = Set(DetectorCatalog.protectedAddresses.compactMap { IPUtil.canonicalIPv6($0) })
+        v4.formUnion(protected4); v6.formUnion(protected6)
+        func capped(_ s: Set<String>, _ keep: Set<String>) -> [String] {
+            let extra = s.subtracting(keep).sorted()
+            return Array(keep).sorted() + extra.suffix(max(0, 64 - keep.count))
+        }
+        let a4 = capped(v4, protected4), a6 = capped(v6, protected6)
+        withLock { state.allowV4 = a4; state.allowV6 = a6; persist() }
+        return (a4, a6)
+    }
+
+    /// Enables pf (through our reference token) and loads `rules` into our anchor, cutting existing connections to new addresses.
+    private func loadAnchor(rules: String, newV4: [String], newV6: [String]) {
         let (token, boot) = withLock { (state.pfToken, state.pfBootTime) }
         let en = pf.ensureEnabled(token: token, tokenBoot: boot)
         withLock { state.pfToken = en.token; state.pfBootTime = en.boot }
@@ -397,14 +484,11 @@ final class Engine {
             withLock { warnings["pf"] = "Firewall: \(err)" }
             if en.token == nil && !pf.isEnabled() { firewallActiveSet(false); return }
         }
-        let rules = PFRuleBuilder.rules(ipv4: v4, ipv6: v6)
         let present = lastRules == rules && pf.anchorHasRules()
         if !present {
             do {
                 try pf.load(rules: rules)
                 lastRules = rules
-                let newV4 = v4.filter { !previous.0.contains($0) }
-                let newV6 = v6.filter { !previous.1.contains($0) }
                 if !newV4.isEmpty || !newV6.isEmpty { pf.killStates(v4: newV4, v6: newV6) }
                 if en.error == nil { withLock { warnings["pf"] = nil } }
             } catch {

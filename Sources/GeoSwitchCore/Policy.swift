@@ -41,7 +41,7 @@ public enum Policy {
         }
 
         guard config.protectionEnabled else { return v(false, "Protection is turned off.", unknown: successes.isEmpty) }
-        guard !config.domains.isEmpty else { return v(false, "No domains are on the list.", unknown: successes.isEmpty) }
+        guard config.hasTargets else { return v(false, "No domains are on the list.", unknown: successes.isEmpty) }
 
         if successes.isEmpty {
             if config.failClosed {

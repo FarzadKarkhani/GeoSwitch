@@ -194,6 +194,36 @@ sleep 12
 check "stays unblocked (protection is off)" not_blocking
 check "hosts still pristine after a full check cycle" hosts_pristine
 
+step "block everything (the only thing that stops proxies and VPNs: they never show this Mac a domain name)"
+# Kept short on purpose: on a CI runner this also cuts the runner's own link to GitHub until we unblock.
+python3 -m http.server 8765 --bind 127.0.0.1 --directory "$WORK" >/dev/null 2>&1 &
+LOCAL_PID=$!
+sleep 1
+check "local web server answers before the block" curl -sS --max-time 5 -o /dev/null http://127.0.0.1:8765/
+detector_ok() { "$CTL" status --json 2>/dev/null | python3 -c "import sys,json; o=json.load(sys.stdin)['observations']; sys.exit(0 if any(x.get('ip') and x.get('country') for x in o) else 1)"; }
+"$CTL" set-config --protection on --mode allow-only --countries KP --fail-closed on --scope everything --domains "" --interval 5 >/dev/null \
+  || fail "set-config (scope everything)"
+wait_for 45 "helper blocks everything without any domain on the list" is_blocking
+check "pf anchor refuses all outbound traffic" bash -c "sudo /sbin/pfctl -a $ANCHOR -sr 2>/dev/null | grep -q 'block return out quick all'"
+check "pf anchor still passes loopback" bash -c "sudo /sbin/pfctl -a $ANCHOR -sr 2>/dev/null | grep -q 'pass out quick on lo0'"
+check "hosts file untouched (no domains were listed)" hosts_pristine
+check_not "the internet is cut: https://www.apple.com" curl -sS --max-time 6 -o /dev/null https://www.apple.com/
+check "loopback still works while blocked" curl -sS --max-time 5 -o /dev/null http://127.0.0.1:8765/
+"$CTL" check >/dev/null 2>&1
+wait_for 20 "location checks still get through (Cloudflare is allowed)" detector_ok
+"$CTL" pause 15 >/dev/null || fail "pause"
+wait_for 10 "pause lifts the block so a VPN can reconnect" not_blocking
+check "pf anchor is empty during the pause" anchor_empty
+check "status reports the pause" bash -c "'$CTL' status | grep -q '^paused:'"
+wait_for 40 "blocking resumes when the pause is over" is_blocking
+"$CTL" unblock-all >/dev/null || fail "unblock-all"
+kill "$LOCAL_PID" 2>/dev/null
+check "not blocking" not_blocking
+check "pf anchor is empty" anchor_empty
+wait_for 30 "the internet works again: https://www.apple.com" curl -sS --max-time 10 -o /dev/null https://www.apple.com/
+check_not "rejects a pause that is too long" "$CTL" pause 301
+"$CTL" set-config --protection on --scope domains --domains "$DOMAIN" >/dev/null || fail "set-config (scope domains)"
+
 step "helper log (informational)"
 sudo tail -n 25 /var/log/geoswitch-helper.log 2>/dev/null || echo "(no log)"
 sudo grep -q "registered for sleep/wake notifications" /var/log/geoswitch-helper.log 2>/dev/null \

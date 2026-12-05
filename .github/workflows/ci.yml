@@ -16,7 +16,7 @@ permissions:
 jobs:
   build-test:
     name: Build and test
-    runs-on: macos-15   # Apple silicon
+    runs-on: macos-26   # Apple silicon
     steps:
       - uses: actions/checkout@v7
       - name: Toolchain
@@ -32,7 +32,7 @@ jobs:
 
   smoke-helper:
     name: Helper smoke test
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
       - name: Build helper and CLI
@@ -48,7 +48,7 @@ jobs:
 
   package:
     name: Package (app, DMG, screenshots)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
       - name: Build app (arm64) and sign ad hoc
@@ -80,7 +80,7 @@ jobs:
 
   applescript-syntax:
     name: AppleScript admin-prompt syntax
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
       - name: The script form the app generates must compile

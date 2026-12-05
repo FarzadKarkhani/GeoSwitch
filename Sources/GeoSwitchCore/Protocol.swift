@@ -10,6 +10,9 @@ public enum Command: Codable, Equatable, Sendable {
     case setConfig(Config)
     /// Turns protection off and removes every block (hosts section, pf rules, pf token).
     case unblockAll
+    /// Lifts the block for a while (1...300 s) so a VPN or proxy can reconnect or change country; 0 ends a pause early.
+    /// Protection stays on: the helper re-checks when the time is up and blocks again if the country is still forbidden.
+    case pause(seconds: Int)
 }
 
 public struct Request: Codable, Equatable, Sendable {

@@ -25,7 +25,7 @@ Say your VPN drops and your connection quietly moves to another country. GeoSwit
 
 It looks up your public IP address with a few independent services. If **any** of them says you're in a country you've ruled out, the block goes on. It stays on after you quit the app, after a crash and after a restart. You get a notification whenever your IP, your country or the block changes.
 
-There are no accounts and no servers, and nothing is sent anywhere except the location lookups, the DNS lookups for your domains and the update check described below. It runs on **Apple silicon Macs with macOS 13 or newer**.
+There are no accounts and no servers, and nothing is sent anywhere except the location lookups, the DNS lookups for your domains and the update check described below. It runs on **Apple silicon Macs with macOS 13 or newer**. On macOS 26 the window uses Apple's Liquid Glass; on older versions you get a frosted-glass look.
 
 ## Get it
 
@@ -42,12 +42,21 @@ The window is one page.
 
 - **The top card** shows where you are (flag, country, IP), whether anything is blocked and why, a **Protection** switch, and **Check now**.
 - **Countries:** choose *Block these* (block while you're in a listed country) or *Allow only these* (block everywhere else), then add countries.
+- **What to block:** *Listed domains* blocks just the sites you add. *All internet* cuts everything except your own network, which is the one setting that still works when a VPN or proxy is in use (see below).
 - **Domains:** add the sites to protect, like `example.com`. The `www.` version is covered too.
 - **Settings** and **Activity** are folded away. Settings has the options and the helper controls. Activity shows what each lookup service answered and a log of changes.
 
 Leave **Fail closed** on in Settings. It means "if I can't tell where I am, block anyway", which is the safe choice.
 
 **Try it safely:** pick *Allow only these*, add a country you are *not* in, and add `example.com`. Within a few seconds the card turns red, and `curl https://example.com` stops working. Switch back and it clears.
+
+## Using a VPN or proxy
+
+A VPN or proxy asks its server to look the site up and connect for you, so the address of the site never passes through your Mac. That makes *Listed domains* easy to walk around, and GeoSwitch tells you so with a banner as soon as it sees a VPN tunnel or a system proxy.
+
+Choose **All internet** for that case. While the rule applies, everything is blocked except your local network and this Mac itself, plus a few addresses GeoSwitch needs to check your location.
+
+Blocking everything also cuts the VPN's own connection. That is deliberate, but it means the VPN can't reconnect or switch country while blocked. When you need that, press **Pause 60 s** (or use the menu bar item). Blocking lifts for the time you chose, then comes back by itself, and you can end the pause early with **Resume now**.
 
 ## Updates
 
@@ -57,7 +66,8 @@ GeoSwitch asks GitHub a few times a day whether there's a newer release. If ther
 
 GeoSwitch does its best, but it isn't a guarantee.
 
-- **Proxies and SOCKS-style VPNs can slip past it.** Traffic sent through a proxy never mentions the blocked site's address. A VPN in TUN mode works fine. GeoSwitch warns you if a system proxy is set, but it can't see proxies configured inside a single app.
+- **A VPN or proxy can slip past *Listed domains*.** Use *All internet* in that case. GeoSwitch warns you when it sees a VPN tunnel or a system proxy, but it can't see a proxy configured inside a single app.
+- **Under a system proxy, *All internet* can't check your location while it is blocking,** because the check goes through the proxy too. Pause to let it recheck. If the check fails, Fail closed keeps the block on.
 - **Browser "Secure DNS" and iCloud Private Relay can skip the hosts file.** Turn them off for sites you really need blocked.
 - **No wildcards.** `example.com` and `www.example.com` are covered; add `api.example.com` yourself if you need it.
 - **The firewall layer can catch bystanders.** It blocks IP addresses, and a CDN may share one with other sites. If that bites, turn the firewall layer off in Settings and rely on the hosts file alone.
@@ -82,7 +92,9 @@ It only touches the section GeoSwitch added to `/etc/hosts` (marked `# BEGIN Geo
 | --- | --- |
 | "Install the helper" or "not responding" | Click **Install helper…** or **Reinstall helper…**. The log is `/var/log/geoswitch-helper.log`. |
 | "Location unknown" and everything is blocked | Every lookup failed (offline, hotel Wi-Fi login page). That's Fail closed doing its job. Reconnect, or turn it off. |
-| A site still opens | See the limits above, and check the exact hostname is on your list. |
+| A site still opens | A VPN or proxy is probably in the way: switch to *All internet*. Otherwise check the exact hostname is on your list. |
+| My VPN won't connect while blocked | *All internet* blocks the VPN too. Press **Pause 60 s**, connect, and blocking comes back. |
+| "Helper update needed" after updating the app | Click **Reinstall helper…**. This release changed how the app talks to the helper. |
 | Other sites stopped working | A shared CDN address. Turn the firewall layer off. |
 
 ## How it works (short version)
@@ -93,7 +105,7 @@ The app itself never runs with admin rights. It talks to the root helper through
 
 ## Building it yourself
 
-You'll need macOS 13+ and Xcode 15 or newer.
+You'll need macOS 13+ and Xcode 15 or newer. Xcode 26 is what gives you the system Liquid Glass; older Xcode builds the frosted-glass look.
 
 ```bash
 swift test                         # unit tests
