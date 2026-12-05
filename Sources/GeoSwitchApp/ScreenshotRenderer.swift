@@ -30,7 +30,11 @@ enum ScreenshotRenderer {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = appearance
         window.contentView = hosting
+        defer { window.orderOut(nil) }
         hosting.frame = NSRect(origin: .zero, size: size)
+        // Key (and active) so controls draw with the accent colour instead of the inactive grey; kept far off-screen.
+        window.setFrameOrigin(NSPoint(x: -30000, y: 0))
+        window.makeKeyAndOrderFront(nil)
         hosting.layoutSubtreeIfNeeded()
         // Give SwiftUI a moment to lay out and load symbols.
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))

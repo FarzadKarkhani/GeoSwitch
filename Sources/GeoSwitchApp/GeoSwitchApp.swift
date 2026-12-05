@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Closing the window keeps the menu bar item (and the app) alive.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     /// Launching the app again (Finder, Spotlight) brings the window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         for w in NSApp.windows where w.title == "GeoSwitch" { w.makeKeyAndOrderFront(nil) }

@@ -34,6 +34,7 @@ GeoSwitch is a best-effort tool, not a guarantee. Be aware of these:
 - **Shared CDN addresses can cause overblocking.** The firewall layer blocks IP addresses. If a blocked site shares an address with other sites (common with CDNs), those sites are blocked too. Turn the firewall layer off if that hurts; the hosts layer alone is precise.
 - **There is a detection delay when a VPN changes its exit country.** Network-interface changes and wake are detected immediately, but a VPN that switches its exit server inside an existing tunnel is only noticed on the next scheduled check (default every 10 s; the detectors then need a second or two).
 - **GeoIP data can be wrong.** Detectors sometimes disagree, and databases lag behind reality. GeoSwitch blocks when *any* detector reports a forbidden country, so it errs on the side of blocking.
+- **Notifications come from the app.** The helper keeps blocking whether or not the app is open, but notifications are only delivered while GeoSwitch.app is running (it lives in the menu bar; enable *Launch at login*).
 - Domains that are already open in an application using cached DNS answers may stay reachable until the connection is cut. GeoSwitch flushes the DNS cache and kills pf states for the addresses it blocks, but it cannot reach inside other processes.
 
 ## Install from the DMG

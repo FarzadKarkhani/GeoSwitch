@@ -95,12 +95,9 @@ jobs:
     name: AppleScript admin-prompt syntax
     runs-on: macos-15
     steps:
-      - name: Compile the script forms the app can generate
+      - uses: actions/checkout@v7
+      - name: The script form the app generates must compile
         run: |
-          set +e
-          for v in \
-            'do shell script "echo hi" with administrator privileges' \
-            'do shell script "echo hi" with administrator privileges with prompt "x"' \
-            'do shell script "echo hi" with prompt "x" with administrator privileges'; do
-            if osacompile -e "$v" -o /tmp/t.scpt 2>/tmp/err.txt; then echo "COMPILES: $v"; else echo "REJECTED:  $v"; cat /tmp/err.txt; fi
-          done
+          # Same shape as ShellQuote.appleScriptAdminCommand(...) in GeoSwitchCore.
+          osacompile -e 'do shell script "/bin/bash '"'"'/Applications/GeoSwitch.app/Contents/Resources/scripts/install-helper.sh'"'"' --uid 501" with administrator privileges with prompt "GeoSwitch needs to install its helper."' -o "$RUNNER_TEMP/t.scpt"
+          echo "compiled OK"
