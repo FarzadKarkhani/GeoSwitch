@@ -88,9 +88,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          PRE=""
-          if [[ "$VERSION" == *-* ]]; then PRE="--prerelease"; fi
-          gh release create "$GITHUB_REF_NAME" $PRE \
-            --title "GeoSwitch $VERSION" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            "dist/GeoSwitch-$VERSION.dmg" "dist/GeoSwitch-$VERSION.dmg.sha256" "dist/geoswitch-recovery.sh"
+          FILES=("dist/GeoSwitch-$VERSION.dmg" "dist/GeoSwitch-$VERSION.dmg.sha256" "dist/geoswitch-recovery.sh")
+          PRE=()
+          if [[ "$VERSION" == *-* ]]; then PRE=(--prerelease); fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # The release was already created in the GitHub web UI (which also created the tag): attach the files to it.
+            echo "Release $GITHUB_REF_NAME exists; uploading assets."
+            gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "GeoSwitch $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${PRE[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" "${PRE[@]}" \
+              --title "GeoSwitch $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              "${FILES[@]}"
+          fi
