@@ -507,7 +507,7 @@ struct OptionsTab: View {
                     Label(w, systemImage: "exclamationmark.triangle").font(.system(size: 11.5)).foregroundStyle(Theme.warn)
                 }
                 HStack(spacing: 8) {
-                    Button { model.unblockEverything() } label: { Label("Unblock everything", systemImage: "lock.open") }
+                    Button { model.unblockEverything() } label: { Label("Unblock all", systemImage: "lock.open").lineLimit(1) }
                         .buttonStyle(PillButtonStyle())
                     if model.connection == .running {
                         Button("Reinstall helper…") { model.installHelper() }.buttonStyle(PillButtonStyle())
