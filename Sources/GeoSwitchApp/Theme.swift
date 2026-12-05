@@ -34,20 +34,11 @@ enum Theme {
     static let ok = dynamic(dark: rgb(0x62D9A6), light: rgb(0x12935D))
     static let crit = dynamic(dark: rgb(0xFF7468), light: rgb(0xC9291D))
     static let warn = dynamic(dark: rgb(0xFFB647), light: rgb(0x9A5A00))
-    static let violet = dynamic(dark: rgb(0xA98BFF), light: rgb(0x6B46D6))
 
     // Legacy names used by banners
     static let green = ok
     static let red = crit
     static let orange = warn
-}
-
-// MARK: - Type helpers
-
-extension Font {
-    static func figure(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
-    }
 }
 
 struct CapsLabel: View {
@@ -89,48 +80,6 @@ struct Card<Content: View>: View {
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
-    }
-}
-
-struct StatusPill: View {
-    let text: String
-    let color: Color
-    var body: some View {
-        Text(text)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.16)))
-    }
-}
-
-/// A thin ring gauge (0...1).
-struct Ring: View {
-    let progress: Double
-    let color: Color
-    var size: CGFloat = 22
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(Theme.card2, lineWidth: 3)
-            Circle()
-                .trim(from: 0, to: max(0.04, min(1, progress)))
-                .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-/// A square tile that holds an emoji or a symbol (list rows, header icon).
-struct IconTile: View {
-    let content: AnyView
-    var size: CGFloat = 30
-    init<V: View>(@ViewBuilder _ content: () -> V) { self.content = AnyView(content()) }
-    var body: some View {
-        content
-            .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card2))
     }
 }
 
@@ -264,4 +213,32 @@ struct RowDivider: View {
 
 func countryName(_ code: String) -> String {
     Locale.current.localizedString(forRegionCode: code) ?? code
+}
+
+/// Wrapping layout for the country chips.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 400
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x + s.width > width, x > 0 { x = 0; y += rowHeight + spacing; rowHeight = 0 }
+            x += s.width + spacing
+            rowHeight = max(rowHeight, s.height)
+        }
+        return CGSize(width: width, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x + s.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += rowHeight + spacing; rowHeight = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            rowHeight = max(rowHeight, s.height)
+        }
+    }
 }
