@@ -1,9 +1,15 @@
 name: Release
 
 # Push a tag like v1.0.0 to build, test, package and publish a GitHub Release.
+# Pull requests that touch the release pipeline run the same steps as a dry run (nothing is published).
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "scripts/build-app.sh"
+      - "scripts/make-dmg.sh"
 
 permissions:
   contents: write
@@ -17,11 +23,16 @@ jobs:
 
       - name: Version from tag
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.0.0-dryrun"
+          fi
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
             echo "Tag $GITHUB_REF_NAME is not a version like v1.2.3" >&2; exit 1
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Version: $VERSION"
 
       - name: Unit tests
         run: swift test --parallel
@@ -52,9 +63,7 @@ jobs:
           codesign --verify --deep --strict /Volumes/GeoSwitchCheck/GeoSwitch.app
           (cd dist && shasum -a 256 -c "GeoSwitch-$VERSION.dmg.sha256")
 
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Write release notes
         run: |
           SHA="$(cut -d' ' -f1 "dist/GeoSwitch-$VERSION.dmg.sha256")"
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
@@ -62,7 +71,7 @@ jobs:
 
           Local macOS country-based kill switch. Universal binary (Apple silicon + Intel), macOS 13 or later.
 
-          **Install:** open the DMG, drag GeoSwitch to Applications, then right-click the app and choose Open (or use System Settings > Privacy & Security > Open Anyway). The app is ad-hoc signed, not notarized. See the README for the full steps.
+          **Install:** open the DMG, drag GeoSwitch to Applications, then use System Settings > Privacy & Security > Open Anyway on first launch (the app is ad-hoc signed, not notarized). See the README for the full steps.
 
           **SHA-256** of \`GeoSwitch-$VERSION.dmg\`:
           \`\`\`
@@ -72,6 +81,13 @@ jobs:
 
           \`geoswitch-recovery.sh\` is the standalone emergency script (\`sudo bash geoswitch-recovery.sh\`).
           NOTES
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           PRE=""
           if [[ "$VERSION" == *-* ]]; then PRE="--prerelease"; fi
           gh release create "$GITHUB_REF_NAME" $PRE \
