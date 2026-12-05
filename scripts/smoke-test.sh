@@ -209,6 +209,14 @@ check "pf anchor still passes loopback" bash -c "sudo /sbin/pfctl -a $ANCHOR -sr
 check "hosts file untouched (no domains were listed)" hosts_pristine
 check_not "the internet is cut: https://www.apple.com" curl -sS --max-time 6 -o /dev/null https://www.apple.com/
 check "loopback still works while blocked" curl -sS --max-time 5 -o /dev/null http://127.0.0.1:8765/
+if ! curl -sS --max-time 5 -o /dev/null http://127.0.0.1:8765/ 2>/dev/null; then
+  echo "  (diagnostics: loopback failed)"
+  curl -sv --max-time 4 -o /dev/null http://127.0.0.1:8765/ 2>&1 | head -12 | sed 's/^/    curl: /'
+  sudo /sbin/pfctl -a "$ANCHOR" -sr -vv 2>&1 | head -30 | sed 's/^/    anchor: /'
+  sudo /sbin/pfctl -sr 2>&1 | head -20 | sed 's/^/    main: /'
+  sudo /sbin/pfctl -si 2>&1 | head -8 | sed 's/^/    info: /'
+  env | grep -i proxy | sed 's/^/    env: /'
+fi
 "$CTL" check >/dev/null 2>&1
 wait_for 20 "location checks still get through (Cloudflare is allowed)" detector_ok
 "$CTL" pause 15 >/dev/null || fail "pause"
