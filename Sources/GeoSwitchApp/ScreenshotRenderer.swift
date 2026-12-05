@@ -13,9 +13,11 @@ enum ScreenshotRenderer {
         NSApp.activate(ignoringOtherApps: true)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         let allowed = AppModel(demoStatus: demoStatus(blocked: false), events: demoEvents, proxyWarning: nil)
+        let withUpdate = AppModel(demoStatus: demoStatus(blocked: false), events: demoEvents, proxyWarning: nil,
+                                  availableUpdate: AvailableUpdate(version: "1.1.0", url: UpdateCheck.releasesPage))
         let blocked = AppModel(demoStatus: demoStatus(blocked: true), events: demoEvents, proxyWarning: nil)
         for dark in [false, true] {
-            let hero = HeroView(dark: dark, left: allowed, middle: blocked, right: allowed)
+            let hero = HeroView(dark: dark, left: withUpdate, middle: blocked, right: allowed)
             render(hero, width: 1500, dark: dark, to: "\(directory)/hero-\(dark ? "dark" : "light").png")
         }
         NSApp.terminate(nil)

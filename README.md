@@ -1,99 +1,107 @@
-# GeoSwitch
+<p align="center"><img src="docs/icon.png" width="112" alt="GeoSwitch icon"></p>
 
-[![CI](https://github.com/FarzadKarkhani/GeoSwitch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FarzadKarkhani/GeoSwitch/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/FarzadKarkhani/GeoSwitch?label=release)](https://github.com/FarzadKarkhani/GeoSwitch/releases/latest)
-[![Licence: MIT](https://img.shields.io/github/license/FarzadKarkhani/GeoSwitch)](LICENSE)
+<h1 align="center">GeoSwitch</h1>
 
-A macOS menu bar app that blocks the domains you choose **whenever your public IP is in a country you don't allow**.
+<p align="center">Keeps the websites you pick off-limits whenever your internet connection is in a country you don't want it to be.</p>
+
+<p align="center">
+  <a href="https://github.com/FarzadKarkhani/GeoSwitch/releases/latest">Download</a> ·
+  <a href="#how-to-use-it">How to use it</a> ·
+  <a href="#things-worth-knowing">Limits</a> ·
+  <a href="#if-something-goes-wrong">Recovery</a>
+</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png">
-    <img src="docs/screenshots/hero-light.png" width="720" alt="GeoSwitch: the status card, the country list, the domain list and the settings">
+    <img src="docs/screenshots/hero-light.png" width="760" alt="GeoSwitch showing the current country, the country list, the domain list and the settings">
   </picture>
 </p>
 
-It checks your IP's country every few seconds with several independent detectors. If **any** of them reports a forbidden country, the domains on your list are blocked (hosts file + firewall) and you get a notification. When the country is fine again they are unblocked. Blocks live in a small root helper, so they survive quitting the app, crashes and reboots.
+## What it does
 
-No accounts, no servers, no telemetry. **Apple silicon, macOS 13 or later.**
+Say your VPN drops and your connection quietly moves to another country. GeoSwitch notices within seconds and blocks the sites on your list until you're back where you should be. Then it lets them through again.
 
-## Install
+It looks up your public IP address with a few independent services. If **any** of them says you're in a country you've ruled out, the block goes on. It stays on after you quit the app, after a crash and after a restart. You get a notification whenever your IP, your country or the block changes.
 
-1. Download `GeoSwitch-<version>.dmg` from the [latest release](https://github.com/FarzadKarkhani/GeoSwitch/releases/latest), open it and drag **GeoSwitch** to **Applications**.
-   Optional check: `shasum -a 256 -c GeoSwitch-<version>.dmg.sha256`.
-2. **First open:** GeoSwitch is signed ad hoc, not notarized (no paid Apple account), so macOS blocks it once. Click **Done**, open **System Settings › Privacy & Security**, click **Open Anyway** next to GeoSwitch and confirm.
-3. **Install the helper:** click **Install helper…** in the window and enter your administrator password once. The helper blocks domains as root; the app itself never runs as root.
-4. Allow notifications when macOS asks.
+There are no accounts and no servers, and nothing is sent anywhere except the location lookups, the DNS lookups for your domains and the update check described below. It runs on **Apple silicon Macs with macOS 13 or newer**.
 
-Or build it yourself (Xcode 15+): `scripts/build-app.sh 1.0.0 && scripts/make-dmg.sh 1.0.0`.
+## Get it
 
-## Use
+1. Download `GeoSwitch-<version>.dmg` from the [latest release](https://github.com/FarzadKarkhani/GeoSwitch/releases/latest), open it, and drag GeoSwitch into Applications.
+2. Open GeoSwitch. macOS will refuse the first time, because the app isn't notarized (that needs a paid Apple account). Go to **System Settings › Privacy & Security**, click **Open Anyway** next to GeoSwitch, and confirm.
+3. Click **Install helper…** in the window and type your administrator password. This happens once. A small helper does the actual blocking, because only a process with admin rights can edit the hosts file and the firewall.
+4. Say yes when macOS asks about notifications.
 
-The window is one page, top to bottom:
+Want to check the download first? `shasum -a 256 -c GeoSwitch-<version>.dmg.sha256` with the `.sha256` file from the release.
 
-1. **Status:** where you are (flag, country, IP) and whether domains are blocked, with the reason. **Protection** switches everything on or off; **Check now** re-checks immediately.
-2. **Countries:** choose *Block these* or *Allow only these*, then add countries.
-3. **Domains:** add the domains to protect (`example.com` also covers `www.example.com`).
-4. **Settings** (folded): fail closed, firewall layer, notifications, launch at login, check interval, helper and **Unblock all**. **Activity** (folded): what each detector said, and the event log.
+## How to use it
 
-Leave **Fail closed** on: an unknown location then counts as forbidden. The menu bar shows the flag and country (`🇩🇪 DE`, or `🔒 🇷🇺 RU · Blocked`).
+The window is one page.
 
-**Quick test:** choose *Allow only these*, add a country you are not in, add `example.com`. It turns to **Blocked** within seconds; `curl https://example.com` should then fail.
+- **The top card** shows where you are (flag, country, IP), whether anything is blocked and why, a **Protection** switch, and **Check now**.
+- **Countries:** choose *Block these* (block while you're in a listed country) or *Allow only these* (block everywhere else), then add countries.
+- **Domains:** add the sites to protect, like `example.com`. The `www.` version is covered too.
+- **Settings** and **Activity** are folded away. Settings has the options and the helper controls. Activity shows what each lookup service answered and a log of changes.
 
-## Limits
+Leave **Fail closed** on in Settings. It means "if I can't tell where I am, block anyway", which is the safe choice.
 
-GeoSwitch is best effort, not a guarantee.
+**Try it safely:** pick *Allow only these*, add a country you are *not* in, and add `example.com`. Within a few seconds the card turns red, and `curl https://example.com` stops working. Switch back and it clears.
 
-- **Proxy and SOCKS-mode VPNs can bypass it**, because the proxy resolves names itself. Use a VPN in TUN mode. A warning appears when a system proxy is set; proxies inside single apps are invisible to it.
-- **Browser "Secure DNS" and iCloud Private Relay can bypass the hosts layer.** Turn them off for sites you need blocked.
-- **No wildcards:** `example.com` and `www.example.com` only; add other subdomains one by one.
-- **CDN overblocking:** the firewall layer blocks IP addresses, which other sites may share. Turn that layer off if it hurts.
-- **GeoIP can be wrong.** Detectors disagree and lag; GeoSwitch blocks if any one says forbidden.
-- **A VPN that switches exit country inside a tunnel** is noticed at the next check (default 10 s), not instantly.
-- Notifications only arrive while the app is running (the helper keeps blocking either way).
+## Updates
 
-## Uninstall and recovery
+GeoSwitch asks GitHub a few times a day whether there's a newer release. If there is, a banner appears at the top of the window (and in the menu bar menu) with a **Download** button. Download the new DMG and drag the app over the old one. Your settings and blocks are kept. You can turn the check off under Settings › Check for updates.
 
-In the app: **Settings › Unblock all** removes all blocks; **Uninstall…** also removes the helper. Then delete the app.
+## Things worth knowing
 
-If the app won't open or the helper is stuck, use the standalone script (also in the DMG and on every release page):
+GeoSwitch does its best, but it isn't a guarantee.
+
+- **Proxies and SOCKS-style VPNs can slip past it.** Traffic sent through a proxy never mentions the blocked site's address. A VPN in TUN mode works fine. GeoSwitch warns you if a system proxy is set, but it can't see proxies configured inside a single app.
+- **Browser "Secure DNS" and iCloud Private Relay can skip the hosts file.** Turn them off for sites you really need blocked.
+- **No wildcards.** `example.com` and `www.example.com` are covered; add `api.example.com` yourself if you need it.
+- **The firewall layer can catch bystanders.** It blocks IP addresses, and a CDN may share one with other sites. If that bites, turn the firewall layer off in Settings and rely on the hosts file alone.
+- **Location data is sometimes wrong,** and the lookup services don't always agree. GeoSwitch blocks if any one of them says "forbidden".
+- **If a VPN changes its exit country mid-connection,** GeoSwitch notices at the next check (every 10 seconds by default), not the instant it happens.
+- **Notifications only appear while the app is open.** The helper keeps blocking either way, so turn on *Launch at login*.
+
+## If something goes wrong
+
+In the app: **Settings › Unblock all** removes every block. **Uninstall…** removes the helper too. After that, delete the app.
+
+If the app won't open, or the helper is stuck, use the recovery script. It's in the DMG and on every release page, and it doesn't need the app at all:
 
 ```bash
-sudo bash geoswitch-recovery.sh              # remove every block, stop the helper
+sudo bash geoswitch-recovery.sh              # remove every block and stop the helper
 sudo bash geoswitch-recovery.sh --uninstall  # the same, then delete GeoSwitch's files
 ```
 
-It only removes the `# BEGIN/END GeoSwitch` section of `/etc/hosts` and the `com.apple/geoswitch` firewall anchor.
+It only touches the section GeoSwitch added to `/etc/hosts` (marked `# BEGIN GeoSwitch`) and its own firewall rules.
 
-## How it works
+| What you see | What to try |
+| --- | --- |
+| "Install the helper" or "not responding" | Click **Install helper…** or **Reinstall helper…**. The log is `/var/log/geoswitch-helper.log`. |
+| "Location unknown" and everything is blocked | Every lookup failed (offline, hotel Wi-Fi login page). That's Fail closed doing its job. Reconnect, or turn it off. |
+| A site still opens | See the limits above, and check the exact hostname is on your list. |
+| Other sites stopped working | A shared CDN address. Turn the firewall layer off. |
 
-- **Two layers:** a marked section in `/etc/hosts`, and `pf` rules in the anchor `com.apple/geoswitch` for the resolved IPs (existing connections are cut).
-- **Detectors:** Cloudflare trace (IPv4 and IPv6), `api.country.is`, `ipinfo.io`, each on a fresh connection. They cannot be put on the block list.
-- **Triggers:** every interval, plus network changes and wake from sleep (blocks first, then verifies, when fail closed is on).
-- **Install:** one administrator prompt runs `install-helper.sh`, which puts the helper in root-owned folders and registers a LaunchDaemon. (`SMJobBless`, Network Extensions and notarization need a paid Apple account.)
-- **Security:** the app talks to the helper over a `0600` Unix socket with a small set of typed commands; the helper checks the caller's uid, validates every input again, writes `/etc/hosts` atomically with a backup, and only runs `pfctl`, `dscacheutil` and `killall` by absolute path.
+## How it works (short version)
 
-The decision logic lives in the `GeoSwitchCore` package target (`swift test`, also on Linux).
+GeoSwitch blocks in two ways: it adds a marked section to `/etc/hosts`, and it loads firewall rules (in the pf anchor `com.apple/geoswitch`) for the addresses those domains resolve to, cutting open connections. It checks your location through Cloudflare, `api.country.is` and `ipinfo.io`, each on a fresh connection, and again whenever the network changes or the Mac wakes up.
 
-## Build and release
+The app itself never runs with admin rights. It talks to the root helper through a private socket using a small set of fixed commands, and the helper re-checks every input, only runs a few system tools by their full path, and edits `/etc/hosts` safely with a backup. The decision logic is a separate Swift package (`GeoSwitchCore`) with unit tests.
+
+## Building it yourself
+
+You'll need macOS 13+ and Xcode 15 or newer.
 
 ```bash
-swift test                      # unit tests
-scripts/smoke-test.sh .build/release/GeoSwitchHelper .build/release/geoswitchctl   # sudo; real hosts + pf test
+swift test                         # unit tests
+scripts/build-app.sh 1.0.0         # builds dist/GeoSwitch.app
+scripts/make-dmg.sh 1.0.0          # builds the DMG and its checksum
 ```
 
-CI runs on every pull request: unit tests, the helper smoke test, an app + DMG build, and the screenshot render. Pushing a tag `vX.Y.Z` runs the same, then publishes the DMG, its `.sha256` and the recovery script to GitHub Releases. A tag with a suffix (`v1.0.0-rc1`) is a pre-release. A release created in the GitHub web UI gets its files attached the same way.
-
-## Troubleshooting
-
-| Symptom | What to do |
-| --- | --- |
-| *Install the helper* / *not responding* | Click **Install helper…** or **Reinstall helper…**; log: `/var/log/geoswitch-helper.log`. |
-| *Location unknown*, everything blocked | All detectors failed (offline, captive portal). That is fail closed; reconnect or turn it off. |
-| A site is still reachable | See [Limits](#limits); check the exact hostname is on the list. |
-| Unrelated sites broke | Shared CDN address: turn the firewall layer off. |
-| Stuck blocked | Run the recovery script above. |
+GitHub Actions builds and tests every pull request. Publishing a release with a tag like `v1.2.0` builds the DMG and attaches it, together with the checksum and the recovery script. The app icon is drawn by `scripts/make-icon.py`.
 
 ## Licence
 

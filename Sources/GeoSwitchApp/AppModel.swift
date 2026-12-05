@@ -27,10 +27,23 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(notificationsEnabled, forKey: Keys.notifications) }
     }
     @Published var notificationAuth: UNAuthorizationStatus = .notDetermined
+    /// A newer release on GitHub, if one was found and not dismissed.
+    @Published var availableUpdate: AvailableUpdate?
+    @Published var updateStatus = ""
+    @Published var updateChecksEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(updateChecksEnabled, forKey: Keys.updateChecks)
+            if updateChecksEnabled { checkForUpdate() } else { availableUpdate = nil; updateStatus = "" }
+        }
+    }
+    /// The version of this app ("1.0.0"); nil when run outside an app bundle (swift run).
+    let currentVersion: String?
 
     private enum Keys {
         static let notifications = "notificationsEnabled"
         static let seenEvent = "lastSeenEventID"
+        static let updateChecks = "updateChecksEnabled"
+        static let dismissedUpdate = "dismissedUpdateVersion"
     }
 
     private let client = HelperClient(timeoutSeconds: 8)
@@ -39,12 +52,15 @@ final class AppModel: ObservableObject {
     private var primed = false
     private var tick = 0
     private var lastLocalChange = Date.distantPast
+    private var lastUpdateCheck = Date.distantPast
     private let isDemo: Bool
 
     init() {
         isDemo = false
         let d = UserDefaults.standard
         notificationsEnabled = d.object(forKey: Keys.notifications) as? Bool ?? true
+        updateChecksEnabled = d.object(forKey: Keys.updateChecks) as? Bool ?? true
+        currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         Notifier.shared.setUp()
         refreshLaunchAtLogin()
         refreshNotificationAuth()
@@ -56,9 +72,12 @@ final class AppModel: ObservableObject {
     }
 
     /// Static model for screenshots and previews.
-    init(demoStatus: HelperStatus, events: [LogEvent], proxyWarning: String? = nil) {
+    init(demoStatus: HelperStatus, events: [LogEvent], proxyWarning: String? = nil, availableUpdate: AvailableUpdate? = nil) {
         isDemo = true
         notificationsEnabled = true
+        updateChecksEnabled = true
+        currentVersion = "1.0.0"
+        self.availableUpdate = availableUpdate
         connection = .running
         status = demoStatus
         self.events = events
@@ -99,6 +118,7 @@ final class AppModel: ObservableObject {
         tick += 1
         refresh()
         if tick % 5 == 0 { refreshProxy() }
+        if updateChecksEnabled, Date().timeIntervalSince(lastUpdateCheck) > 6 * 3600 { checkForUpdate() }
     }
 
     func refresh() {
@@ -179,6 +199,52 @@ final class AppModel: ObservableObject {
         case .warning, .error: return "GeoSwitch: warning"
         case .info: return "GeoSwitch"
         }
+    }
+
+    // MARK: updates
+
+    /// Asks GitHub for the latest release (one small request, no identifying data). Runs at launch and every few hours.
+    func checkForUpdate(manual: Bool = false) {
+        guard !isDemo, let current = currentVersion else { return }
+        lastUpdateCheck = Date()
+        Task {
+            var request = URLRequest(url: UpdateCheck.latestReleaseAPI, timeoutInterval: 10)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("GeoSwitch-update-check", forHTTPHeaderField: "User-Agent")
+            var reachable = false
+            var latest: AvailableUpdate?
+            do {
+                let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+                if (response as? HTTPURLResponse)?.statusCode == 200 {
+                    reachable = true
+                    latest = UpdateCheck.parseLatest(data)
+                }
+            } catch {}
+            finishUpdateCheck(latest: latest, reachable: reachable, current: current, manual: manual)
+        }
+    }
+
+    private func finishUpdateCheck(latest: AvailableUpdate?, reachable: Bool, current: String, manual: Bool) {
+        if let latest, UpdateCheck.isNewer(latest.version, than: current) {
+            let dismissed = UserDefaults.standard.string(forKey: Keys.dismissedUpdate)
+            if manual || dismissed != latest.version { availableUpdate = latest }
+            updateStatus = "Version \(latest.version) is available."
+        } else if reachable {
+            availableUpdate = nil
+            updateStatus = "You're up to date (\(current))."
+        } else if manual {
+            updateStatus = "Couldn't check for updates right now."
+        }
+    }
+
+    func dismissUpdate() {
+        if let u = availableUpdate { UserDefaults.standard.set(u.version, forKey: Keys.dismissedUpdate) }
+        availableUpdate = nil
+    }
+
+    func openUpdate() {
+        guard let u = availableUpdate else { return }
+        NSWorkspace.shared.open(u.url)
     }
 
     // MARK: commands
