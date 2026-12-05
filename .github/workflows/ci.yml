@@ -21,8 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, label: "Apple silicon" }
-          - { runner: macos-15-intel, label: "Intel" }
+          - { runner: macos-15, label: "macOS 15, Apple silicon" }
+          - { runner: macos-15-intel, label: "macOS 15, Intel" }
+          - { runner: macos-26, label: "macOS 26, Apple silicon" }
     steps:
       - uses: actions/checkout@v7
       - name: Toolchain
@@ -43,7 +44,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, label: "Apple silicon" }
+          - { runner: macos-15, label: "macOS 15, Apple silicon" }
+          - { runner: macos-15-intel, label: "macOS 15, Intel" }
+          - { runner: macos-26, label: "macOS 26, Apple silicon" }
     steps:
       - uses: actions/checkout@v7
       - name: Build helper and CLI

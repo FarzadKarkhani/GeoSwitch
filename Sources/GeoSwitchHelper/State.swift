@@ -9,6 +9,9 @@ struct PersistedState: Codable {
     var blockedSince: Date?
     var blockedV4: [String] = []
     var blockedV6: [String] = []
+    /// Last resolved addresses, kept after unblocking so a fail-closed "block first" can use the firewall layer at once.
+    var knownV4: [String] = []
+    var knownV6: [String] = []
     var pfToken: String?
     var pfBootTime: Int?
     var reason = ""
@@ -18,7 +21,7 @@ struct PersistedState: Codable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case config, blocking, precautionary, blockedSince, blockedV4, blockedV6, pfToken, pfBootTime, reason, snapshot, lastEventID
+        case config, blocking, precautionary, blockedSince, blockedV4, blockedV6, knownV4, knownV6, pfToken, pfBootTime, reason, snapshot, lastEventID
     }
 
     init(from decoder: Decoder) throws {
@@ -29,6 +32,8 @@ struct PersistedState: Codable {
         blockedSince = try c.decodeIfPresent(Date.self, forKey: .blockedSince)
         blockedV4 = try c.decodeIfPresent([String].self, forKey: .blockedV4) ?? []
         blockedV6 = try c.decodeIfPresent([String].self, forKey: .blockedV6) ?? []
+        knownV4 = try c.decodeIfPresent([String].self, forKey: .knownV4) ?? []
+        knownV6 = try c.decodeIfPresent([String].self, forKey: .knownV6) ?? []
         pfToken = try c.decodeIfPresent(String.self, forKey: .pfToken)
         pfBootTime = try c.decodeIfPresent(Int.self, forKey: .pfBootTime)
         reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? ""
@@ -48,6 +53,8 @@ enum StateStore {
         if let c = try? s.config.validated() { s.config = c } else { s.config = Config() }
         s.blockedV4 = s.blockedV4.compactMap { IPUtil.canonicalIPv4($0) }
         s.blockedV6 = s.blockedV6.compactMap { IPUtil.canonicalIPv6($0) }
+        s.knownV4 = s.knownV4.compactMap { IPUtil.canonicalIPv4($0) }
+        s.knownV6 = s.knownV6.compactMap { IPUtil.canonicalIPv6($0) }
         if let t = s.pfToken, !t.allSatisfy({ $0.isASCII && $0.isNumber }) { s.pfToken = nil }
         return s
     }

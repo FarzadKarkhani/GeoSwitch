@@ -109,14 +109,29 @@ check "nothing was written to hosts by rejected requests" hosts_pristine
 step "existing connections are cut when the block starts"
 # Hold a TCP connection open with a half-sent HTTP request; finish it only after the block is active.
 rm -f "$WORK/go" "$WORK/inflight.res"
-(
-  exec 3<>"/dev/tcp/$DOMAIN/80" || { echo "connect-failed" > "$WORK/inflight.res"; exit 0; }
-  printf 'GET / HTTP/1.1\r\nHost: %s\r\n' "$DOMAIN" >&3
-  echo "open" > "$WORK/inflight.res"
-  while [ ! -e "$WORK/go" ]; do sleep 0.5; done
-  printf 'Connection: close\r\n\r\n' >&3 2>/dev/null
-  if read -t 10 -r line <&3 && [[ "$line" == HTTP/* ]]; then echo "answered: $line" > "$WORK/inflight.res"; else echo "no-answer" > "$WORK/inflight.res"; fi
-) &
+cat > "$WORK/inflight.py" <<'PY'
+import os, socket, sys, time
+host, go, res = sys.argv[1:4]
+def say(text):
+    with open(res, "w") as f:
+        f.write(text)
+try:
+    s = socket.create_connection((host, 80), timeout=10)
+    s.sendall(("GET / HTTP/1.1\r\nHost: %s\r\n" % host).encode())
+except Exception as e:
+    say("connect-failed: %s" % e); sys.exit(0)
+say("open")
+while not os.path.exists(go):
+    time.sleep(0.3)
+try:
+    s.sendall(b"Connection: close\r\n\r\n")
+    s.settimeout(10)
+    data = s.recv(100)
+    say("answered" if data.startswith(b"HTTP/") else "no-answer")
+except Exception:
+    say("no-answer")
+PY
+python3 "$WORK/inflight.py" "$DOMAIN" "$WORK/go" "$WORK/inflight.res" &
 INFLIGHT_PID=$!
 wait_for 10 "test connection to $DOMAIN:80 is established" grep -qx open "$WORK/inflight.res"
 

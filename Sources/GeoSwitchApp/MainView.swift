@@ -293,31 +293,46 @@ struct DomainsCard: View {
 
 // MARK: - Options
 
+struct OptionRow: View {
+    let title: String
+    var subtitle: String?
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch)
+        }
+    }
+}
+
 struct OptionsCard: View {
     @ObservedObject var model: AppModel
     @State private var interval: Double = 10
 
     var body: some View {
         Card("Options") {
-            Toggle("Protection", isOn: Binding(get: { model.config.protectionEnabled }, set: { v in model.update { $0.protectionEnabled = v } }))
-            Toggle(isOn: Binding(get: { model.config.firewallLayer }, set: { v in model.update { $0.firewallLayer = v } })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Firewall layer (pf)")
-                    Text("Also blocks the resolved IP addresses, not only the hosts entries.").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Toggle(isOn: Binding(get: { model.config.failClosed }, set: { v in model.update { $0.failClosed = v } })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Fail closed")
-                    Text("Block when the location is unknown, and block first after network changes or wake.").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Toggle("Notifications", isOn: Binding(get: { model.notificationsEnabled }, set: { model.setNotificationsEnabled($0) }))
+            OptionRow(title: "Protection", isOn: Binding(get: { model.config.protectionEnabled }, set: { v in model.update { $0.protectionEnabled = v } }))
+            Divider()
+            OptionRow(title: "Firewall layer (pf)",
+                      subtitle: "Also blocks the resolved IP addresses, not only the hosts entries.",
+                      isOn: Binding(get: { model.config.firewallLayer }, set: { v in model.update { $0.firewallLayer = v } }))
+            Divider()
+            OptionRow(title: "Fail closed",
+                      subtitle: "Block when the location is unknown, and block first after network changes or wake.",
+                      isOn: Binding(get: { model.config.failClosed }, set: { v in model.update { $0.failClosed = v } }))
+            Divider()
+            OptionRow(title: "Notifications", isOn: Binding(get: { model.notificationsEnabled }, set: { model.setNotificationsEnabled($0) }))
             if model.notificationsEnabled && model.notificationAuth == .denied {
                 Text("Notifications are turned off for GeoSwitch in System Settings › Notifications.")
                     .font(.caption).foregroundStyle(Theme.orange)
             }
-            Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+            Divider()
+            OptionRow(title: "Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
             Divider()
             HStack {
                 Text("Check every")

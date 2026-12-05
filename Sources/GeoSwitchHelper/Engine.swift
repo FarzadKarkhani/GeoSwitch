@@ -258,7 +258,11 @@ final class Engine {
         let (cfg, already) = withLock { (state.config, state.blocking) }
         guard !already else { return }
         syncHosts(domains: cfg.domains)
-        if cfg.firewallLayer { syncFirewall(v4: withLock { state.blockedV4 }, v6: withLock { state.blockedV6 }, previous: ([], [])) }
+        if cfg.firewallLayer {
+            let known = withLock { (state.blockedV4.isEmpty && state.blockedV6.isEmpty) ? (state.knownV4, state.knownV6) : (state.blockedV4, state.blockedV6) }
+            withLock { state.blockedV4 = known.0; state.blockedV6 = known.1 }
+            syncFirewall(v4: known.0, v6: known.1, previous: ([], []))
+        }
         withLock {
             state.blocking = true
             state.precautionary = true
@@ -298,7 +302,7 @@ final class Engine {
                 lastResolve = Date()
                 resolvedDomains = cfg.domains
             }
-            withLock { state.blockedV4 = v4; state.blockedV6 = v6 }
+            withLock { state.blockedV4 = v4; state.blockedV6 = v6; state.knownV4 = v4; state.knownV6 = v6 }
             syncFirewall(v4: v4, v6: v6, previous: previous)
         } else {
             releaseFirewall()
