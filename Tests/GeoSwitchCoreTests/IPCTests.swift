@@ -57,7 +57,7 @@ final class IPCTests: XCTestCase {
         let server = try echoServer(path: path, allowed: [geteuid()])
         defer { server.stop() }
         // Garbage JSON inside a valid frame.
-        let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+        let fd = socket(AF_UNIX, sockStream, 0)
         var addr = try SocketIO.makeAddr(path)
         let rc = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
         XCTAssertEqual(rc, 0)

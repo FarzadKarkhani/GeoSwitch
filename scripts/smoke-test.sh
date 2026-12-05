@@ -18,8 +18,11 @@ ANCHOR="com.apple/geoswitch"
 LABEL="com.geoswitch.helper"
 
 WORK="$(mktemp -d)"
-CTL="$WORK/geoswitchctl"
-cp "$CTL_SRC" "$CTL"; chmod 755 "$CTL"; chmod 755 "$WORK"
+# World-readable copy of the CLI in /tmp so that another user can execute it for the access-control test.
+PUB="/tmp/geoswitch-smoke-$$"
+mkdir -p "$PUB"; chmod 755 "$PUB"
+CTL="$PUB/geoswitchctl"
+cp "$CTL_SRC" "$CTL"; chmod 755 "$CTL"
 cp /etc/hosts "$WORK/hosts.orig"
 FAILURES=0
 
@@ -65,7 +68,7 @@ cleanup() {
     echo "---- /var/log/geoswitch-helper.log (may be gone after uninstall) ----"
     sudo cat /var/log/geoswitch-helper.log 2>/dev/null | tail -n 80 || true
   fi
-  rm -rf "$WORK"
+  rm -rf "$WORK" "$PUB"
 }
 trap cleanup EXIT
 
@@ -83,8 +86,16 @@ check "socket is 0600 and owned by the installing user" bash -c "[ \"\$(stat -f 
 step "access control"
 if id nobody >/dev/null 2>&1; then
   OUT="$(sudo -u nobody "$CTL" ping 2>&1)"; RC=$?
-  if [ $RC -ne 0 ]; then pass "another user is refused ($OUT)"; else fail "another user could talk to the helper"; fi
+  if [ $RC -ne 0 ] && echo "$OUT" | grep -qiE "permission denied|closed the connection"; then
+    pass "another user (nobody) is refused by the helper: $OUT"
+  else
+    fail "another user (nobody) was not refused cleanly (rc=$RC): $OUT"
+  fi
+else
+  fail "user 'nobody' not found, cannot test access control"
 fi
+check "the installing user can talk to the helper" "$CTL" ping
+check "root can talk to the helper (recovery tooling)" sudo "$CTL" ping
 
 step "input validation inside the helper"
 check_not "rejects a detector domain (ipinfo.io)" "$CTL" set-config --domains ipinfo.io
@@ -94,6 +105,12 @@ check_not "rejects an unknown country code" "$CTL" set-config --countries ZZ
 check_not "rejects interval below 5" "$CTL" set-config --interval 4
 check_not "rejects interval above 300" "$CTL" set-config --interval 301
 check "nothing was written to hosts by rejected requests" hosts_pristine
+
+step "existing connections are cut when the block starts"
+# A deliberately slow download that is already established when the block is applied.
+( curl -sS --limit-rate 100 --max-time 45 -o /dev/null "https://$DOMAIN/" 2>"$WORK/slow-curl.err"; echo $? > "$WORK/slow-curl.rc" ) &
+SLOW_PID=$!
+sleep 3
 
 step "block $DOMAIN (allow-only KP + fail-closed => blocked from any other country)"
 "$CTL" set-config --protection on --mode allow-only --countries KP --domains "$DOMAIN" --firewall on --fail-closed on --interval 5 >/dev/null \
@@ -111,6 +128,16 @@ check "pf is enabled" bash -c "sudo /sbin/pfctl -s info 2>/dev/null | grep -q 'S
 check "pf table has addresses" bash -c "[ \$(sudo /sbin/pfctl -a $ANCHOR -t geoswitch_v4 -T show 2>/dev/null | grep -c .) -gt 0 ]"
 check "system resolver now answers 0.0.0.0" bash -c "dscacheutil -q host -a name $DOMAIN | grep -q '0.0.0.0'"
 check_not "connection to $DOMAIN fails" curl -sS --max-time 8 -o /dev/null "https://$DOMAIN/"
+PF_IP="$(sudo /sbin/pfctl -a $ANCHOR -t geoswitch_v4 -T show 2>/dev/null | head -n1 | tr -d ' ')"
+if [ -n "$PF_IP" ]; then
+  check_not "firewall layer alone blocks $PF_IP (hosts bypassed with --resolve)" curl -sS --max-time 8 --resolve "$DOMAIN:443:$PF_IP" -o /dev/null "https://$DOMAIN/"
+else
+  fail "no IPv4 address in the pf table"
+fi
+wait "$SLOW_PID" 2>/dev/null
+SLOW_RC="$(cat "$WORK/slow-curl.rc" 2>/dev/null || echo missing)"
+if [ "$SLOW_RC" != "0" ] && [ "$SLOW_RC" != "missing" ]; then pass "in-flight connection was cut (curl exit $SLOW_RC)"; else fail "in-flight download completed or did not run (rc=$SLOW_RC)"; fi
+check "activity log recorded the block" bash -c "'$CTL' events | grep -q blocked"
 check "main pf ruleset was not modified (only our anchor has block rules)" bash -c "! sudo /sbin/pfctl -sr 2>/dev/null | grep -q geoswitch_v4"
 
 step "blocks survive a helper restart (reboot simulation: pf anchors are lost at boot)"

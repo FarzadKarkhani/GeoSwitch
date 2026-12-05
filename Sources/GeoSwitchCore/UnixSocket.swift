@@ -1,10 +1,10 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-private let sockStream = SOCK_STREAM
+let sockStream = SOCK_STREAM
 #else
 import Glibc
-private let sockStream = Int32(SOCK_STREAM.rawValue)
+let sockStream = Int32(SOCK_STREAM.rawValue)
 #endif
 
 public enum IPCError: Error, LocalizedError, Equatable {
