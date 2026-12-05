@@ -20,6 +20,8 @@ func usage() -> Never {
       unblock-all
       set-config [--protection on|off] [--mode block-in|allow-only] [--countries CC,CC]
                  [--domains a.com,b.com] [--firewall on|off] [--fail-closed on|off] [--interval SECONDS]
+                 [--scope domains|everything]
+      pause SECONDS     lift the block for 1-300 s (0 ends a pause)
     """)
     exit(2)
 }
@@ -70,6 +72,8 @@ func printStatus(_ s: HelperStatus, json: Bool) {
     print("firewall:   \(s.firewallActive ? "active" : "inactive") (\(s.blockedAddressCount) addresses)")
     print("protection: \(s.config.protectionEnabled ? "on" : "off"), mode \(s.config.mode.rawValue), countries \(s.config.countries.joined(separator: ","))")
     print("domains:    \(s.config.domains.joined(separator: ","))")
+    print("scope:      \(s.config.blockScope.rawValue)")
+    if let p = s.pausedUntil { print("paused:     until \(ISO8601DateFormatter().string(from: p))") }
     for w in s.warnings { print("warning:    \(w)") }
 }
 
@@ -93,6 +97,10 @@ do {
     case "unblock-all":
         let r = try client.call(.unblockAll)
         print(r.message ?? "unblocked")
+    case "pause":
+        guard let n = args.first.flatMap({ Int($0) }) else { fail("pause expects a number of seconds") }
+        let r = try client.call(.pause(seconds: n))
+        print(r.message ?? "ok")
     case "set-config":
         guard let current = try client.call(.getStatus).status?.config else { fail("no status in response") }
         var c = current
@@ -104,6 +112,13 @@ do {
             case "block-in": c.mode = .blockIn
             case "allow-only": c.mode = .allowOnly
             default: fail("--mode expects block-in or allow-only")
+            }
+        }
+        if let v = option("--scope") {
+            switch v {
+            case "domains": c.blockScope = .domains
+            case "everything": c.blockScope = .everything
+            default: fail("--scope expects domains or everything")
             }
         }
         if let v = list("--countries") { c.countries = v }

@@ -8,6 +8,8 @@ enum Theme {
                 blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
     }
 
+    static func rgbColor(_ hex: UInt32) -> Color { Color(nsColor: rgb(hex)) }
+
     static func dynamic(dark: NSColor, light: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
@@ -39,6 +41,107 @@ enum Theme {
     static let green = ok
     static let red = crit
     static let orange = warn
+}
+
+// MARK: - Liquid Glass
+
+private struct GlassFlatKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// True when rendering screenshots: system glass can't be drawn without a window server, so a flat look is used.
+    var glassFlat: Bool {
+        get { self[GlassFlatKey.self] }
+        set { self[GlassFlatKey.self] = newValue }
+    }
+}
+
+/// A translucent, softly lit surface. On macOS 26 and later (when built with Xcode 26) it is the system's Liquid Glass;
+/// on earlier systems it is a blurred material with a light edge and a gentle highlight.
+struct GlassSurface: ViewModifier {
+    var radius: CGFloat
+    var tint: Color?
+    @Environment(\.glassFlat) private var flat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !flat {
+            content.glassEffect(tint.map { Glass.regular.tint($0.opacity(0.30)) } ?? Glass.regular, in: shape)
+        } else {
+            fallback(content, shape)
+        }
+        #else
+        fallback(content, shape)
+        #endif
+    }
+
+    private func fallback(_ content: Content, _ shape: RoundedRectangle) -> some View {
+        let dark = scheme == .dark
+        let top = Color.white.opacity(dark ? 0.15 : 0.62)
+        let bottom = Color.white.opacity(dark ? 0.05 : 0.28)
+        return content
+            .background {
+                ZStack {
+                    if !flat { shape.fill(.ultraThinMaterial) }
+                    shape.fill(LinearGradient(colors: [top, bottom], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    if let tint { shape.fill(tint.opacity(0.16)) }
+                }
+            }
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(dark ? 0.38 : 0.95), Color.white.opacity(dark ? 0.06 : 0.25), Color.white.opacity(dark ? 0.16 : 0.55)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(dark ? 0.28 : 0.08), radius: 14, y: 6)
+    }
+}
+
+extension View {
+    func glass(_ radius: CGFloat = 16, tint: Color? = nil) -> some View {
+        modifier(GlassSurface(radius: radius, tint: tint))
+    }
+}
+
+/// The colourful backdrop the glass sits on: a soft gradient with a few glowing light spots.
+struct AmbientBackground: View {
+    @Environment(\.colorScheme) private var scheme
+
+    private func glow(_ color: Color, _ size: CGFloat, x: CGFloat, y: CGFloat) -> some View {
+        RadialGradient(colors: [color, color.opacity(0)], center: .center, startRadius: 0, endRadius: size / 2)
+            .frame(width: size, height: size)
+            .offset(x: x, y: y)
+    }
+
+    var body: some View {
+        let dark = scheme == .dark
+        ZStack {
+            LinearGradient(
+                colors: dark ? [Theme.rgbColor(0x0E1426), Theme.rgbColor(0x1A1840), Theme.rgbColor(0x0D2230)]
+                             : [Theme.rgbColor(0xD9E7FF), Theme.rgbColor(0xE7E1FF), Theme.rgbColor(0xD5F0EE)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+            glow(Color(red: 0.25, green: 0.52, blue: 1.0).opacity(dark ? 0.55 : 0.50), 420, x: -140, y: -230)
+            glow(Color(red: 0.62, green: 0.38, blue: 1.0).opacity(dark ? 0.45 : 0.40), 380, x: 170, y: 40)
+            glow(Color(red: 0.18, green: 0.78, blue: 0.70).opacity(dark ? 0.38 : 0.42), 360, x: -110, y: 330)
+        }
+        .clipped()
+        .ignoresSafeArea()
+    }
+}
+
+/// Makes the title bar part of the window: transparent, no title text, content runs underneath it.
+struct WindowChrome: NSViewRepresentable {
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func viewDidMoveToWindow() {
+            guard let w = window else { return }
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.styleMask.insert(.fullSizeContentView)
+        }
+    }
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ nsView: DragView, context: Context) {}
 }
 
 struct CapsLabel: View {
@@ -78,8 +181,7 @@ struct Card<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .glass(16)
     }
 }
 
@@ -201,8 +303,7 @@ struct RowList<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .glass(16)
     }
 }
 

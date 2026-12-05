@@ -3,6 +3,7 @@ import SwiftUI
 import ServiceManagement
 import UserNotifications
 import CFNetwork
+import Darwin
 import GeoSwitchCore
 
 enum HelperConnection: Equatable {
@@ -22,6 +23,8 @@ final class AppModel: ObservableObject {
     @Published var busyMessage: String?
     @Published var errorMessage: String?
     @Published var proxyWarning: String?
+    /// True while a VPN-style tunnel interface (utun, ppp, wg…) is up with an IPv4 address.
+    @Published var vpnActive = false
     @Published var launchAtLogin = false
     @Published var notificationsEnabled: Bool {
         didSet { UserDefaults.standard.set(notificationsEnabled, forKey: Keys.notifications) }
@@ -65,6 +68,7 @@ final class AppModel: ObservableObject {
         refreshLaunchAtLogin()
         refreshNotificationAuth()
         refreshProxy()
+        refreshVPN()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tickOnce() }
         }
@@ -72,7 +76,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Static model for screenshots and previews.
-    init(demoStatus: HelperStatus, events: [LogEvent], proxyWarning: String? = nil, availableUpdate: AvailableUpdate? = nil) {
+    init(demoStatus: HelperStatus, events: [LogEvent], proxyWarning: String? = nil, vpnActive: Bool = false, availableUpdate: AvailableUpdate? = nil) {
         isDemo = true
         notificationsEnabled = true
         updateChecksEnabled = true
@@ -82,6 +86,7 @@ final class AppModel: ObservableObject {
         status = demoStatus
         self.events = events
         self.proxyWarning = proxyWarning
+        self.vpnActive = vpnActive
         launchAtLogin = true
     }
 
@@ -104,11 +109,26 @@ final class AppModel: ObservableObject {
         return "\(flag) \(code)"
     }
 
+    /// True while the "All internet" strict scope is on and the block is currently lifted by Pause.
+    var pausedUntil: Date? {
+        guard let t = status?.pausedUntil, t > Date() else { return nil }
+        return t
+    }
+
+    var isStrict: Bool { config.blockScope == .everything }
+
+    /// A VPN or proxy is in use but only listed domains are blocked: their traffic can skip the hosts file and the
+    /// firewall's IP rules, because the proxy or tunnel resolves names and connects on the app's behalf.
+    var bypassRisk: Bool {
+        guard connection == .running, !isStrict, config.protectionEnabled else { return false }
+        return vpnActive || proxyWarning != nil
+    }
+
     var stateLabel: String {
         guard let s = status else { return "Connecting…" }
         if s.isBlocking { return s.precautionary ? "Blocked (verifying)" : "Blocked" }
         if !s.config.protectionEnabled { return "Protection off" }
-        if s.config.domains.isEmpty { return "Nothing to block" }
+        if !s.config.hasTargets { return "Nothing to block" }
         return "Not blocking"
     }
 
@@ -118,6 +138,7 @@ final class AppModel: ObservableObject {
         tick += 1
         refresh()
         if tick % 5 == 0 { refreshProxy() }
+        if tick % 3 == 0 { refreshVPN() }
         if updateChecksEnabled, Date().timeIntervalSince(lastUpdateCheck) > 6 * 3600 { checkForUpdate() }
     }
 
@@ -137,7 +158,7 @@ final class AppModel: ObservableObject {
         case .success(let r):
             guard let s = r.status else { return }
             if s.protocolVersion != GeoSwitchPaths.protocolVersion {
-                connection = .versionMismatch("Helper speaks protocol \(s.protocolVersion), this app needs \(GeoSwitchPaths.protocolVersion). Reinstall the helper.")
+                connection = .versionMismatch("This version of GeoSwitch needs a newer helper (the installed one speaks protocol \(s.protocolVersion), the app needs \(GeoSwitchPaths.protocolVersion)). Reinstalling takes a few seconds and asks for your administrator password once.")
                 return
             }
             connection = .running
@@ -268,6 +289,12 @@ final class AppModel: ObservableObject {
         update { $0.domains = ($0.domains + [d]).sorted() }
     }
 
+    func setScope(_ scope: BlockScope) { update { $0.blockScope = scope } }
+
+    /// Lifts a strict block for a minute so a VPN or proxy can reconnect or switch country. It re-blocks by itself.
+    func pause(seconds: Int = 60) { send(.pause(seconds: seconds)) }
+    func endPause() { send(.pause(seconds: 0)) }
+
     func removeDomain(_ d: String) { update { $0.domains.removeAll { $0 == d } } }
 
     func toggleCountry(_ code: String) {
@@ -354,6 +381,29 @@ final class AppModel: ObservableObject {
             errorMessage = "Launch at login: \(error.localizedDescription)"
         }
         refreshLaunchAtLogin()
+    }
+
+    func refreshVPN() {
+        guard !isDemo else { return }
+        vpnActive = TunnelDetector.vpnActive(Self.networkInterfaces())
+    }
+
+    private nonisolated static func networkInterfaces() -> [TunnelDetector.Interface] {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return [] }
+        defer { freeifaddrs(head) }
+        var byName: [String: (up: Bool, v4: Bool)] = [:]
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let p = cursor {
+            let name = String(cString: p.pointee.ifa_name)
+            let up = (p.pointee.ifa_flags & UInt32(IFF_UP | IFF_RUNNING)) == UInt32(IFF_UP | IFF_RUNNING)
+            var v4 = false
+            if let addr = p.pointee.ifa_addr, addr.pointee.sa_family == sa_family_t(AF_INET) { v4 = true }
+            let old = byName[name] ?? (up: false, v4: false)
+            byName[name] = (up: old.up || up, v4: old.v4 || v4)
+            cursor = p.pointee.ifa_next
+        }
+        return byName.map { TunnelDetector.Interface(name: $0.key, isUp: $0.value.up, hasIPv4: $0.value.v4) }
     }
 
     func refreshProxy() {

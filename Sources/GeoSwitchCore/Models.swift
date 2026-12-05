@@ -7,6 +7,14 @@ public enum BlockMode: String, Codable, Sendable, CaseIterable {
     case allowOnly
 }
 
+public enum BlockScope: String, Codable, Sendable, CaseIterable {
+    /// Block only the listed domains (hosts file plus the sites' IP addresses).
+    case domains
+    /// Cut all internet traffic, except this Mac's own network and GeoSwitch's location checks.
+    /// The only way to stop proxies and VPNs, which look the names up somewhere else.
+    case everything
+}
+
 public struct Config: Codable, Equatable, Sendable {
     public static let intervalRange = 5...300
     public static let defaultInterval = 10
@@ -19,6 +27,13 @@ public struct Config: Codable, Equatable, Sendable {
     public var firewallLayer: Bool
     public var failClosed: Bool
     public var intervalSeconds: Int
+    public var blockScope: BlockScope
+
+    /// How long "pause" may last at most, in seconds (time to reconnect a VPN or switch its country).
+    public static let maxPauseSeconds = 300
+
+    /// Something to block: the listed domains, or everything.
+    public var hasTargets: Bool { blockScope == .everything || !domains.isEmpty }
 
     public init(
         protectionEnabled: Bool = true,
@@ -27,7 +42,8 @@ public struct Config: Codable, Equatable, Sendable {
         domains: [String] = [],
         firewallLayer: Bool = true,
         failClosed: Bool = true,
-        intervalSeconds: Int = Config.defaultInterval
+        intervalSeconds: Int = Config.defaultInterval,
+        blockScope: BlockScope = .domains
     ) {
         self.protectionEnabled = protectionEnabled
         self.mode = mode
@@ -36,10 +52,11 @@ public struct Config: Codable, Equatable, Sendable {
         self.firewallLayer = firewallLayer
         self.failClosed = failClosed
         self.intervalSeconds = intervalSeconds
+        self.blockScope = blockScope
     }
 
     enum CodingKeys: String, CodingKey {
-        case protectionEnabled, mode, countries, domains, firewallLayer, failClosed, intervalSeconds
+        case protectionEnabled, mode, countries, domains, firewallLayer, failClosed, intervalSeconds, blockScope
     }
 
     public init(from decoder: Decoder) throws {
@@ -51,6 +68,7 @@ public struct Config: Codable, Equatable, Sendable {
         self.firewallLayer = try c.decodeIfPresent(Bool.self, forKey: .firewallLayer) ?? true
         self.failClosed = try c.decodeIfPresent(Bool.self, forKey: .failClosed) ?? true
         self.intervalSeconds = try c.decodeIfPresent(Int.self, forKey: .intervalSeconds) ?? Config.defaultInterval
+        self.blockScope = try c.decodeIfPresent(BlockScope.self, forKey: .blockScope) ?? .domains
     }
 
     /// Validates and normalizes everything. Used by the helper for every config that arrives over IPC.
@@ -171,6 +189,8 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     public var blockedAddressCount: Int
     public var lastEventID: Int
     public var warnings: [String]
+    /// While set (and in the future), blocking is paused so a VPN or proxy can reconnect; it re-checks at that time.
+    public var pausedUntil: Date?
 
     public init(
         protocolVersion: Int = GeoSwitchPaths.protocolVersion,
@@ -190,7 +210,8 @@ public struct HelperStatus: Codable, Equatable, Sendable {
         firewallActive: Bool = false,
         blockedAddressCount: Int = 0,
         lastEventID: Int = 0,
-        warnings: [String] = []
+        warnings: [String] = [],
+        pausedUntil: Date? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.helperVersion = helperVersion
@@ -210,5 +231,6 @@ public struct HelperStatus: Codable, Equatable, Sendable {
         self.blockedAddressCount = blockedAddressCount
         self.lastEventID = lastEventID
         self.warnings = warnings
+        self.pausedUntil = pausedUntil
     }
 }

@@ -12,6 +12,11 @@ struct PersistedState: Codable {
     /// Last resolved addresses, kept after unblocking so a fail-closed "block first" can use the firewall layer at once.
     var knownV4: [String] = []
     var knownV6: [String] = []
+    /// Addresses that stay reachable in "block everything" mode (location checks, DNS); kept so a block can be restored offline.
+    var allowV4: [String] = []
+    var allowV6: [String] = []
+    /// While in the future, blocking is paused (a VPN or proxy is reconnecting).
+    var pausedUntil: Date?
     var pfToken: String?
     var pfBootTime: Int?
     var reason = ""
@@ -21,7 +26,7 @@ struct PersistedState: Codable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case config, blocking, precautionary, blockedSince, blockedV4, blockedV6, knownV4, knownV6, pfToken, pfBootTime, reason, snapshot, lastEventID
+        case config, blocking, precautionary, blockedSince, blockedV4, blockedV6, knownV4, knownV6, allowV4, allowV6, pausedUntil, pfToken, pfBootTime, reason, snapshot, lastEventID
     }
 
     init(from decoder: Decoder) throws {
@@ -34,6 +39,9 @@ struct PersistedState: Codable {
         blockedV6 = try c.decodeIfPresent([String].self, forKey: .blockedV6) ?? []
         knownV4 = try c.decodeIfPresent([String].self, forKey: .knownV4) ?? []
         knownV6 = try c.decodeIfPresent([String].self, forKey: .knownV6) ?? []
+        allowV4 = try c.decodeIfPresent([String].self, forKey: .allowV4) ?? []
+        allowV6 = try c.decodeIfPresent([String].self, forKey: .allowV6) ?? []
+        pausedUntil = try c.decodeIfPresent(Date.self, forKey: .pausedUntil)
         pfToken = try c.decodeIfPresent(String.self, forKey: .pfToken)
         pfBootTime = try c.decodeIfPresent(Int.self, forKey: .pfBootTime)
         reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? ""
@@ -55,6 +63,9 @@ enum StateStore {
         s.blockedV6 = s.blockedV6.compactMap { IPUtil.canonicalIPv6($0) }
         s.knownV4 = s.knownV4.compactMap { IPUtil.canonicalIPv4($0) }
         s.knownV6 = s.knownV6.compactMap { IPUtil.canonicalIPv6($0) }
+        s.allowV4 = s.allowV4.compactMap { IPUtil.canonicalIPv4($0) }
+        s.allowV6 = s.allowV6.compactMap { IPUtil.canonicalIPv6($0) }
+        if let p = s.pausedUntil, p > Date().addingTimeInterval(Double(Config.maxPauseSeconds) + 5) { s.pausedUntil = nil }
         if let t = s.pfToken, !t.allSatisfy({ $0.isASCII && $0.isNumber }) { s.pfToken = nil }
         return s
     }

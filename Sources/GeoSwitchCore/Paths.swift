@@ -25,5 +25,5 @@ public enum GeoSwitchPaths {
     public static let hostsBeginMarker = "# BEGIN GeoSwitch (managed block, do not edit)"
     public static let hostsEndMarker = "# END GeoSwitch"
 
-    public static let protocolVersion = 1
+    public static let protocolVersion = 2
 }

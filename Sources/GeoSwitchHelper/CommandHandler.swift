@@ -30,6 +30,13 @@ final class CommandHandler {
                 } catch {
                     response = .failure(error.localizedDescription)
                 }
+            case .pause(let seconds):
+                do {
+                    try engine.pause(seconds: seconds)
+                    response = Response(status: engine.status(), message: seconds == 0 ? "pause ended" : "paused for \(seconds) s")
+                } catch {
+                    response = .failure(error.localizedDescription)
+                }
             case .unblockAll:
                 engine.unblockAll()
                 response = Response(status: engine.status(), message: "all blocks removed")

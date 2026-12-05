@@ -36,7 +36,7 @@ struct GeoSwitchApp: App {
         .menuBarExtraStyle(.menu)
 
         Window("GeoSwitch", id: "main") {
-            MainView(model: model)
+            MainView(model: model, topInset: 30)
                 .frame(minWidth: 420, idealWidth: 440, maxWidth: 520, minHeight: 560)
         }
         .defaultSize(width: 440, height: 780)

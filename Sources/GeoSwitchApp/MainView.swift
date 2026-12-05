@@ -9,10 +9,13 @@ struct MainView: View {
     @State private var activityOpen: Bool
     /// Screenshots render without a scroll view so the whole panel is visible.
     var scrolling: Bool
+    /// Space for the window's traffic-light buttons, which sit on top of the content.
+    var topInset: CGFloat
 
-    init(model: AppModel, settingsOpen: Bool = false, activityOpen: Bool = false, scrolling: Bool = true) {
+    init(model: AppModel, settingsOpen: Bool = false, activityOpen: Bool = false, scrolling: Bool = true, topInset: CGFloat = 0) {
         self.model = model
         self.scrolling = scrolling
+        self.topInset = topInset
         _settingsOpen = State(initialValue: settingsOpen)
         _activityOpen = State(initialValue: activityOpen)
     }
@@ -21,7 +24,10 @@ struct MainView: View {
         Group {
             if scrolling { ScrollView { content } } else { content }
         }
-        .background(Theme.window)
+        .background(AmbientBackground())
+        .overlay(alignment: .top) {
+            if scrolling, topInset > 0 { WindowChrome().frame(height: topInset) }
+        }
     }
 
     private var content: some View {
@@ -34,16 +40,19 @@ struct MainView: View {
             }
             UpdateBanner(model: model)
             HelperBanner(model: model)
-            if let proxy = model.proxyWarning {
+            BypassBanner(model: model)
+            if !model.bypassRisk, let proxy = model.proxyWarning {
                 Banner(text: proxy, systemImage: "network.badge.shield.half.filled", color: Theme.warn)
             }
             StatusCard(model: model)
             CountriesSection(model: model)
-            DomainsSection(model: model)
+            ScopeSection(model: model)
+            if !model.isStrict { DomainsSection(model: model) }
             Collapsible(title: "Settings", open: $settingsOpen) { SettingsContent(model: model) }
             Collapsible(title: "Activity", open: $activityOpen) { ActivityContent(model: model) }
         }
         .padding(16)
+        .padding(.top, topInset)
         .frame(maxWidth: .infinity)
     }
 }
@@ -60,13 +69,17 @@ struct StatusCard: View {
         guard running, let s = model.status else {
             return ("Helper not running", "GeoSwitch can't block anything until the helper is running.", Theme.warn, "exclamationmark.triangle.fill")
         }
+        if model.pausedUntil != nil {
+            return ("Paused", "Blocking is lifted for a moment so your VPN or proxy can reconnect. It comes back by itself.", Theme.warn, "pause.circle.fill")
+        }
         if s.isBlocking {
-            return (s.precautionary ? "Blocked while verifying" : "Blocked", s.reason, Theme.crit, "lock.fill")
+            let title = s.config.blockScope == .everything ? "All internet blocked" : "Blocked"
+            return (s.precautionary ? "\(title) while verifying" : title, s.reason, Theme.crit, "lock.fill")
         }
         if !s.config.protectionEnabled {
             return ("Protection is off", "Nothing is blocked.", Theme.text2, "pause.circle.fill")
         }
-        if s.config.domains.isEmpty {
+        if !s.config.hasTargets {
             return ("Nothing to block yet", "Add a domain below to get started.", Theme.text2, "plus.circle.fill")
         }
         return ("Not blocking", s.reason, Theme.ok, "checkmark.shield.fill")
@@ -103,7 +116,10 @@ struct StatusCard: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(st.color.opacity(0.13)))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(st.color.opacity(0.16)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(st.color.opacity(0.28), lineWidth: 1))
+
+            PauseRow(model: model)
 
             HStack {
                 Text("Protection").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text1)
@@ -123,8 +139,7 @@ struct StatusCard: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .glass(20)
     }
 
     @ViewBuilder private var lastCheck: some View {
@@ -135,6 +150,68 @@ struct StatusCard: View {
             }
         } else {
             Text("Not checked yet").font(.system(size: 11.5)).foregroundStyle(Theme.text3)
+        }
+    }
+}
+
+// MARK: - Pause (strict mode)
+
+/// Strict mode also cuts a VPN's own connection. Pause lifts the block for a minute so it can reconnect.
+struct PauseRow: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        if model.connection == .running, let s = model.status {
+            if let until = model.pausedUntil {
+                HStack(spacing: 10) {
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text("Blocking returns in \(max(0, Int(until.timeIntervalSince(ctx.date).rounded(.up)))) s")
+                            .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(Theme.text2)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Resume now") { model.endPause() }.buttonStyle(PillButtonStyle())
+                }
+            } else if s.isBlocking, s.config.blockScope == .everything {
+                HStack(spacing: 10) {
+                    Text("Need your VPN to reconnect or switch country?")
+                        .font(.system(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Pause 60 s") { model.pause(seconds: 60) }.buttonStyle(PillButtonStyle(kind: .prominent))
+                }
+            }
+        }
+    }
+}
+
+/// Shown when a VPN or proxy is active but only the listed domains are blocked.
+struct BypassBanner: View {
+    @ObservedObject var model: AppModel
+
+    private var who: String {
+        switch (model.vpnActive, model.proxyWarning != nil) {
+        case (true, true): return "A VPN and a proxy are"
+        case (true, false): return "A VPN is"
+        default: return "A proxy is"
+        }
+    }
+
+    var body: some View {
+        if model.bypassRisk {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.shield.fill").font(.system(size: 18)).foregroundStyle(Theme.warn)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(who) in use").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.text1)
+                        Text("Traffic sent through it can reach your listed sites without GeoSwitch ever seeing their address, so blocking by domain may not stop it. Blocking all internet does.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Button("Block all internet") { model.setScope(.everything) }.buttonStyle(PillButtonStyle(kind: .prominent))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glass(16, tint: Theme.warn)
         }
     }
 }
@@ -154,8 +231,8 @@ struct Banner: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color.opacity(0.13)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(color.opacity(0.35), lineWidth: 1))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glass(16, tint: color)
     }
 }
 
@@ -182,8 +259,7 @@ struct UpdateBanner: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.accent.opacity(0.13)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.accent.opacity(0.4), lineWidth: 1))
+            .glass(16, tint: Theme.accent)
         }
     }
 }
@@ -278,8 +354,7 @@ struct CountriesSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .glass(16)
         }
     }
 }
@@ -314,6 +389,34 @@ struct CountryPicker: View {
         }
         .padding(12)
         .frame(width: 340, height: 420)
+    }
+}
+
+// MARK: - What to block
+
+struct ScopeSection: View {
+    @ObservedObject var model: AppModel
+
+    private var hint: String {
+        switch model.config.blockScope {
+        case .domains:
+            return "Only the sites you list below. A VPN or proxy that looks names up for you can carry traffic around this."
+        case .everything:
+            return "All internet traffic stops while the rule applies. Your own network and this Mac still work. Your VPN is cut too, so use Pause when it needs to reconnect."
+        }
+    }
+
+    var body: some View {
+        SectionBlock(title: "What to block") {
+            VStack(alignment: .leading, spacing: 12) {
+                SegmentedPills(items: [(value: BlockScope.domains, title: "Listed domains"), (value: BlockScope.everything, title: "All internet")],
+                               selection: Binding(get: { model.config.blockScope }, set: { v in model.setScope(v) }))
+                Text(hint).font(.system(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .glass(16)
+        }
     }
 }
 
@@ -357,8 +460,7 @@ struct DomainsSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .glass(16)
         }
     }
 
@@ -561,7 +663,6 @@ struct EmptyNote: View {
     var body: some View {
         Text(text).font(.system(size: 12)).foregroundStyle(Theme.text2)
             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .glass(16)
     }
 }
