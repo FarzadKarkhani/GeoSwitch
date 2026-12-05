@@ -56,3 +56,34 @@ jobs:
           codesign --force --sign - "$RUNNER_TEMP/bin/GeoSwitchHelper"
       - name: Smoke test
         run: scripts/smoke-test.sh "$RUNNER_TEMP/bin/GeoSwitchHelper" "$RUNNER_TEMP/bin/geoswitchctl"
+
+  package:
+    name: Package (universal app, DMG, screenshots)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build universal app and sign ad hoc
+        run: scripts/build-app.sh 0.0.0-ci
+      - name: Check architectures
+        run: |
+          for f in dist/GeoSwitch.app/Contents/MacOS/GeoSwitch dist/bin/GeoSwitchHelper dist/bin/geoswitchctl; do
+            archs="$(lipo -archs "$f")"; echo "$f: $archs"
+            [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || { echo "not universal: $f" >&2; exit 1; }
+          done
+          codesign -dv dist/GeoSwitch.app 2>&1 | head -5
+          plutil -p dist/GeoSwitch.app/Contents/Info.plist | grep -E "LSMinimumSystemVersion|CFBundleIdentifier"
+      - name: Package DMG
+        run: scripts/make-dmg.sh 0.0.0-ci
+      - name: Render screenshots from the real SwiftUI views (demo data)
+        run: |
+          mkdir -p dist/screenshots
+          dist/GeoSwitch.app/Contents/MacOS/GeoSwitch --render-screenshots dist/screenshots
+          ls -la dist/screenshots
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GeoSwitch-ci-package
+          path: |
+            dist/GeoSwitch-0.0.0-ci.dmg
+            dist/GeoSwitch-0.0.0-ci.dmg.sha256
+            dist/screenshots/*.png
+          if-no-files-found: error

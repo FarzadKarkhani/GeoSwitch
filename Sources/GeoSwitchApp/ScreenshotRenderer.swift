@@ -4,6 +4,7 @@ import GeoSwitchCore
 
 /// `GeoSwitch --render-screenshots DIR` renders the real SwiftUI window with demo data (light and dark)
 /// to PNG files and exits. Used to produce the README screenshots on a CI runner; no screen access is needed.
+@MainActor
 enum ScreenshotRenderer {
     static func run(directory: String) {
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)

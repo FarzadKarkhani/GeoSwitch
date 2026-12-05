@@ -107,10 +107,18 @@ check_not "rejects interval above 300" "$CTL" set-config --interval 301
 check "nothing was written to hosts by rejected requests" hosts_pristine
 
 step "existing connections are cut when the block starts"
-# A deliberately slow download that is already established when the block is applied.
-( curl -sS --limit-rate 100 --max-time 45 -o /dev/null "https://$DOMAIN/" 2>"$WORK/slow-curl.err"; echo $? > "$WORK/slow-curl.rc" ) &
-SLOW_PID=$!
-sleep 3
+# Hold a TCP connection open with a half-sent HTTP request; finish it only after the block is active.
+rm -f "$WORK/go" "$WORK/inflight.res"
+(
+  exec 3<>"/dev/tcp/$DOMAIN/80" || { echo "connect-failed" > "$WORK/inflight.res"; exit 0; }
+  printf 'GET / HTTP/1.1\r\nHost: %s\r\n' "$DOMAIN" >&3
+  echo "open" > "$WORK/inflight.res"
+  while [ ! -e "$WORK/go" ]; do sleep 0.5; done
+  printf 'Connection: close\r\n\r\n' >&3 2>/dev/null
+  if read -t 10 -r line <&3 && [[ "$line" == HTTP/* ]]; then echo "answered: $line" > "$WORK/inflight.res"; else echo "no-answer" > "$WORK/inflight.res"; fi
+) &
+INFLIGHT_PID=$!
+wait_for 10 "test connection to $DOMAIN:80 is established" grep -qx open "$WORK/inflight.res"
 
 step "block $DOMAIN (allow-only KP + fail-closed => blocked from any other country)"
 "$CTL" set-config --protection on --mode allow-only --countries KP --domains "$DOMAIN" --firewall on --fail-closed on --interval 5 >/dev/null \
@@ -134,9 +142,10 @@ if [ -n "$PF_IP" ]; then
 else
   fail "no IPv4 address in the pf table"
 fi
-wait "$SLOW_PID" 2>/dev/null
-SLOW_RC="$(cat "$WORK/slow-curl.rc" 2>/dev/null || echo missing)"
-if [ "$SLOW_RC" != "0" ] && [ "$SLOW_RC" != "missing" ]; then pass "in-flight connection was cut (curl exit $SLOW_RC)"; else fail "in-flight download completed or did not run (rc=$SLOW_RC)"; fi
+touch "$WORK/go"
+wait "$INFLIGHT_PID" 2>/dev/null
+INFLIGHT="$(cat "$WORK/inflight.res" 2>/dev/null || echo missing)"
+if [ "$INFLIGHT" = "no-answer" ]; then pass "established connection to $DOMAIN was cut by the block"; else fail "established connection was not cut ($INFLIGHT)"; fi
 check "activity log recorded the block" bash -c "'$CTL' events | grep -q blocked"
 check "main pf ruleset was not modified (only our anchor has block rules)" bash -c "! sudo /sbin/pfctl -sr 2>/dev/null | grep -q geoswitch_v4"
 
