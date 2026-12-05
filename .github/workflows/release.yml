@@ -1,0 +1,104 @@
+name: Release
+
+# Push a tag like v1.0.0 to build, test, package and publish a GitHub Release.
+# Pull requests that touch the release pipeline run the same steps as a dry run (nothing is published).
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "scripts/build-app.sh"
+      - "scripts/make-dmg.sh"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, test, package, publish
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version from tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.0.0-dryrun"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "Tag $GITHUB_REF_NAME is not a version like v1.2.3" >&2; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Version: $VERSION"
+
+      - name: Unit tests
+        run: swift test --parallel
+
+      - name: Build universal app (arm64 + x86_64) and ad-hoc sign
+        run: scripts/build-app.sh "$VERSION"
+
+      - name: Check architectures
+        run: |
+          for f in dist/GeoSwitch.app/Contents/MacOS/GeoSwitch dist/bin/GeoSwitchHelper dist/bin/geoswitchctl; do
+            archs="$(lipo -archs "$f")"; echo "$f: $archs"
+            [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || { echo "not universal: $f" >&2; exit 1; }
+          done
+
+      - name: Helper smoke test (universal binary)
+        run: scripts/smoke-test.sh dist/bin/GeoSwitchHelper dist/bin/geoswitchctl
+
+      - name: Package DMG
+        run: scripts/make-dmg.sh "$VERSION"
+
+      - name: Verify DMG
+        run: |
+          hdiutil attach "dist/GeoSwitch-$VERSION.dmg" -mountpoint /Volumes/GeoSwitchCheck -nobrowse -readonly
+          trap 'hdiutil detach /Volumes/GeoSwitchCheck -force' EXIT
+          ls -la /Volumes/GeoSwitchCheck
+          test -d /Volumes/GeoSwitchCheck/GeoSwitch.app
+          test -L /Volumes/GeoSwitchCheck/Applications
+          codesign --verify --deep --strict /Volumes/GeoSwitchCheck/GeoSwitch.app
+          (cd dist && shasum -a 256 -c "GeoSwitch-$VERSION.dmg.sha256")
+
+      - name: Write release notes
+        run: |
+          SHA="$(cut -d' ' -f1 "dist/GeoSwitch-$VERSION.dmg.sha256")"
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          ## GeoSwitch $VERSION
+
+          Local macOS country-based kill switch. Universal binary (Apple silicon + Intel), macOS 13 or later.
+
+          **Install:** open the DMG, drag GeoSwitch to Applications, then use System Settings > Privacy & Security > Open Anyway on first launch (the app is ad-hoc signed, not notarized). See the README for the full steps.
+
+          **SHA-256** of \`GeoSwitch-$VERSION.dmg\`:
+          \`\`\`
+          $SHA
+          \`\`\`
+          Verify with: \`shasum -a 256 -c GeoSwitch-$VERSION.dmg.sha256\`
+
+          \`geoswitch-recovery.sh\` is the standalone emergency script (\`sudo bash geoswitch-recovery.sh\`).
+          NOTES
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILES=("dist/GeoSwitch-$VERSION.dmg" "dist/GeoSwitch-$VERSION.dmg.sha256" "dist/geoswitch-recovery.sh")
+          PRE=()
+          if [[ "$VERSION" == *-* ]]; then PRE=(--prerelease); fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # The release was already created in the GitHub web UI (which also created the tag): attach the files to it.
+            echo "Release $GITHUB_REF_NAME exists; uploading assets."
+            gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "GeoSwitch $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${PRE[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" "${PRE[@]}" \
+              --title "GeoSwitch $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              "${FILES[@]}"
+          fi
