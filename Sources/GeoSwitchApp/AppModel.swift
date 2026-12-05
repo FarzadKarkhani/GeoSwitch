@@ -38,6 +38,7 @@ final class AppModel: ObservableObject {
     private var inFlight = false
     private var primed = false
     private var tick = 0
+    private var lastLocalChange = Date.distantPast
     private let isDemo: Bool
 
     init() {
@@ -120,6 +121,8 @@ final class AppModel: ObservableObject {
                 return
             }
             connection = .running
+            // A poll that raced a local edit carries the old config; ignore it so controls do not flicker back.
+            if Date().timeIntervalSince(lastLocalChange) < 2, let current = status, current.config != s.config { return }
             status = s
             syncEvents(upTo: s.lastEventID)
         case .failure(let error):
@@ -189,6 +192,7 @@ final class AppModel: ObservableObject {
         guard var s = status else { return }
         mutate(&s.config)
         status = s
+        lastLocalChange = Date()
         send(.setConfig(s.config))
     }
 
