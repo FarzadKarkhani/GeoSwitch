@@ -90,3 +90,17 @@ jobs:
             dist/GeoSwitch-0.0.0-ci.dmg.sha256
             dist/screenshots/*.png
           if-no-files-found: error
+
+  applescript-syntax:
+    name: AppleScript admin-prompt syntax
+    runs-on: macos-15
+    steps:
+      - name: Compile the script forms the app can generate
+        run: |
+          set +e
+          for v in \
+            'do shell script "echo hi" with administrator privileges' \
+            'do shell script "echo hi" with administrator privileges with prompt "x"' \
+            'do shell script "echo hi" with prompt "x" with administrator privileges'; do
+            if osacompile -e "$v" -o /tmp/t.scpt 2>/tmp/err.txt; then echo "COMPILES: $v"; else echo "REJECTED:  $v"; cat /tmp/err.txt; fi
+          done
