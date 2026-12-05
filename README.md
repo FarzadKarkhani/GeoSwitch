@@ -10,7 +10,7 @@ A macOS menu bar app that blocks the domains you choose **whenever your public I
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png">
-    <img src="docs/screenshots/hero-light.png" width="720" alt="GeoSwitch: the panel showing the current country and IP, the country list, the domain list and the options">
+    <img src="docs/screenshots/hero-light.png" width="720" alt="GeoSwitch: the status card, the country list, the domain list and the settings">
   </picture>
 </p>
 
@@ -30,13 +30,16 @@ Or build it yourself (Xcode 15+): `scripts/build-app.sh 1.0.0 && scripts/make-dm
 
 ## Use
 
-1. Choose a mode in **Countries**: *block in selected* or *allow only selected*, then pick countries.
-2. Add domains in **Domains** (`example.com` also blocks `www.example.com`).
-3. Leave **Protection** and **Fail closed** on (in **Options**). Fail closed means an unknown location counts as forbidden.
+The window is one page, top to bottom:
 
-The menu bar shows the flag and country code (`🇩🇪 DE`, or `🔒 🇷🇺 RU · Blocked`). Other options: firewall layer, notifications, check interval (5–300 s) and launch at login.
+1. **Status:** where you are (flag, country, IP) and whether domains are blocked, with the reason. **Protection** switches everything on or off; **Check now** re-checks immediately.
+2. **Countries:** choose *Block these* or *Allow only these*, then add countries.
+3. **Domains:** add the domains to protect (`example.com` also covers `www.example.com`).
+4. **Settings** (folded): fail closed, firewall layer, notifications, launch at login, check interval, helper and **Unblock all**. **Activity** (folded): what each detector said, and the event log.
 
-**Quick test:** pick *Allow only selected*, choose a country you are not in, add `example.com`. It turns to **Blocked** within seconds; `curl https://example.com` should then fail.
+Leave **Fail closed** on: an unknown location then counts as forbidden. The menu bar shows the flag and country (`🇩🇪 DE`, or `🔒 🇷🇺 RU · Blocked`).
+
+**Quick test:** choose *Allow only these*, add a country you are not in, add `example.com`. It turns to **Blocked** within seconds; `curl https://example.com` should then fail.
 
 ## Limits
 
@@ -52,7 +55,7 @@ GeoSwitch is best effort, not a guarantee.
 
 ## Uninstall and recovery
 
-In the app: **Options › Unblock everything** removes all blocks; **Uninstall…** also removes the helper. Then delete the app.
+In the app: **Settings › Unblock all** removes all blocks; **Uninstall…** also removes the helper. Then delete the app.
 
 If the app won't open or the helper is stuck, use the standalone script (also in the DMG and on every release page):
 

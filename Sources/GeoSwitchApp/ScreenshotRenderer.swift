@@ -97,9 +97,9 @@ struct HeroView: View {
                              : [Color(red: 0.80, green: 0.88, blue: 1.00), Color(red: 0.74, green: 0.90, blue: 0.93), Color(red: 0.82, green: 0.80, blue: 1.00)],
                 startPoint: .topLeading, endPoint: .bottomTrailing)
             HStack(alignment: .top, spacing: 36) {
-                framed(MainView(model: left, tab: .countries, scrolling: false))
-                framed(MainView(model: middle, tab: .domains, scrolling: false)).padding(.top, 36)
-                framed(MainView(model: right, tab: .options, scrolling: false))
+                framed(MainView(model: left, scrolling: false))
+                framed(MainView(model: middle, scrolling: false))
+                framed(MainView(model: right, settingsOpen: true, scrolling: false))
             }
             .padding(.horizontal, 64).padding(.vertical, 72)
         }
