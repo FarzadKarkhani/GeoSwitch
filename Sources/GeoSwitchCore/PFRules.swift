@@ -38,7 +38,9 @@ public enum PFRuleBuilder {
         var lines = ["# Managed by GeoSwitch (block everything). Do not edit; this anchor is rewritten automatically."]
         if !v4.isEmpty { lines.append("table <\(allowTableV4)> persist { \(v4.joined(separator: ", ")) }") }
         if !v6.isEmpty { lines.append("table <\(allowTableV6)> persist { \(v6.joined(separator: ", ")) }") }
-        lines.append("pass out quick on lo0 all")
+        // Stateless: loopback packets are seen going out and coming in on the same interface, which confuses pf state tracking.
+        lines.append("pass out quick on lo0 all no state")
+        lines.append("pass in quick on lo0 all no state")
         lines.append("pass out quick inet from any to { \(localV4) }")
         lines.append("pass out quick inet6 from any to { \(localV6) }")
         if !v4.isEmpty { lines.append("pass out quick inet from any to <\(allowTableV4)>") }

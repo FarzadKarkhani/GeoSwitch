@@ -30,7 +30,8 @@ final class StrictModeTests: XCTestCase {
         let lines = r.split(separator: "\n").map(String.init)
         XCTAssertEqual(lines.last, "block return out quick all")           // the block comes last, everything else is a quick pass
         XCTAssertTrue(lines.contains("table <geoswitch_allow_v4> persist { 1.1.1.1, 8.8.8.8 }"))
-        XCTAssertTrue(lines.contains("pass out quick on lo0 all"))
+        XCTAssertTrue(lines.contains("pass out quick on lo0 all no state"))
+        XCTAssertTrue(lines.contains("pass in quick on lo0 all no state"))
         XCTAssertTrue(lines.contains { $0.hasPrefix("pass out quick inet from any to { 10.0.0.0/8") })
         XCTAssertTrue(lines.contains("pass out quick inet from any to <geoswitch_allow_v4>"))
         XCTAssertTrue(lines.contains("pass out quick inet6 from any to <geoswitch_allow_v6>"))
