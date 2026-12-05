@@ -59,6 +59,7 @@ jobs:
             archs="$(lipo -archs "$f")"; echo "$f: $archs"
             [[ "$archs" == "arm64" ]] || { echo "not arm64: $f" >&2; exit 1; }
           done
+          test -s dist/GeoSwitch.app/Contents/Resources/AppIcon.icns && echo "icon: ok"
           codesign -dv dist/GeoSwitch.app 2>&1 | head -5
           plutil -p dist/GeoSwitch.app/Contents/Info.plist | grep -E "LSMinimumSystemVersion|CFBundleIdentifier"
       - name: Package DMG

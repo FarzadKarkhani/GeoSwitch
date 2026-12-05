@@ -32,6 +32,7 @@ struct MainView: View {
             if let error = model.errorMessage {
                 Banner(text: error, systemImage: "exclamationmark.triangle.fill", color: Theme.crit)
             }
+            UpdateBanner(model: model)
             HelperBanner(model: model)
             if let proxy = model.proxyWarning {
                 Banner(text: proxy, systemImage: "network.badge.shield.half.filled", color: Theme.warn)
@@ -155,6 +156,35 @@ struct Banner: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color.opacity(0.13)))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(color.opacity(0.35), lineWidth: 1))
+    }
+}
+
+/// Shown when GitHub has a newer release than the one installed.
+struct UpdateBanner: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        if let u = model.availableUpdate {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 24)).foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("GeoSwitch \(u.version) is available").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.text1)
+                        Text("You have \(model.currentVersion ?? "an older version"). Download the new one and drag it over the old app in Applications.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    Button("Download") { model.openUpdate() }.buttonStyle(PillButtonStyle(kind: .prominent))
+                    Button("Later") { model.dismissUpdate() }.buttonStyle(PillButtonStyle())
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.accent.opacity(0.13)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.accent.opacity(0.4), lineWidth: 1))
+        }
     }
 }
 
@@ -407,6 +437,10 @@ struct SettingsContent: View {
                 OptionRow(title: "Notifications", isOn: Binding(get: { model.notificationsEnabled }, set: { model.setNotificationsEnabled($0) }))
                 RowDivider(inset: 12)
                 OptionRow(title: "Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                RowDivider(inset: 12)
+                OptionRow(title: "Check for updates",
+                          subtitle: model.updateStatus.isEmpty ? "Asks GitHub every few hours if a newer version exists. Nothing else is sent." : model.updateStatus,
+                          isOn: Binding(get: { model.updateChecksEnabled }, set: { model.updateChecksEnabled = $0 }))
                 RowDivider(inset: 12)
                 HStack(spacing: 12) {
                     Text("Check every").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text1)

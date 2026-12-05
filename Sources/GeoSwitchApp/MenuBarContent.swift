@@ -16,12 +16,17 @@ struct MenuBarContent: View {
             Text("Helper not running")
         }
         if let w = model.proxyWarning { Text("⚠︎ " + w.prefix(60) + "…") }
+        if let u = model.availableUpdate {
+            Divider()
+            Button("Update available: \(u.version) — Download") { model.openUpdate() }
+        }
         Divider()
         Button("Check now") { model.checkNow() }.disabled(model.connection != .running)
         Toggle("Protection", isOn: Binding(get: { model.config.protectionEnabled }, set: { v in model.update { $0.protectionEnabled = v } }))
             .disabled(model.connection != .running)
         Button("Unblock everything") { model.unblockEverything() }
         Divider()
+        Button("Check for Updates…") { model.checkForUpdate(manual: true) }
         Button("Open GeoSwitch") { showMainWindow(openWindow) }
         Button("Quit GeoSwitch") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
