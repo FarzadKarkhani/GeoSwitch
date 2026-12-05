@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds the universal (arm64 + x86_64) GeoSwitch.app, with the helper and CLI inside, ad-hoc signed.
+# Builds GeoSwitch.app for Apple silicon (arm64), with the helper and CLI inside, ad-hoc signed.
 #
-#   scripts/build-app.sh [version]        output: dist/GeoSwitch.app  (+ dist/bin/ with the universal helper and CLI)
+#   scripts/build-app.sh [version]        output: dist/GeoSwitch.app  (+ dist/bin/ with the helper and CLI)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,25 +10,17 @@ BUILD="${GITHUB_RUN_NUMBER:-1}"
 DIST="dist"
 APP="$DIST/GeoSwitch.app"
 PRODUCTS=(GeoSwitchApp GeoSwitchHelper geoswitchctl)
-ARCHS=(arm64 x86_64)
 
 rm -rf "$DIST"
-mkdir -p "$DIST/bin" "$DIST/slices"
+mkdir -p "$DIST/bin"
 
-for arch in "${ARCHS[@]}"; do
-  echo "==> swift build ($arch)"
-  swift build -c release --arch "$arch"
-  BIN="$(swift build -c release --arch "$arch" --show-bin-path)"
-  mkdir -p "$DIST/slices/$arch"
-  for p in "${PRODUCTS[@]}"; do cp "$BIN/$p" "$DIST/slices/$arch/$p"; done
-done
-
-echo "==> lipo"
+echo "==> swift build (arm64)"
+swift build -c release --arch arm64
+BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 for p in "${PRODUCTS[@]}"; do
-  lipo -create "$DIST/slices/arm64/$p" "$DIST/slices/x86_64/$p" -output "$DIST/bin/$p"
+  cp "$BIN/$p" "$DIST/bin/$p"
   echo "    $p: $(lipo -archs "$DIST/bin/$p")"
 done
-rm -rf "$DIST/slices"
 
 echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/helper" "$APP/Contents/Resources/scripts"

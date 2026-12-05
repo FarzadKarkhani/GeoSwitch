@@ -2,8 +2,8 @@ import SwiftUI
 import AppKit
 import GeoSwitchCore
 
-/// `GeoSwitch --render-screenshots DIR` renders the real SwiftUI window with demo data (light and dark)
-/// to PNG files and exits. Used to produce the README screenshots on a CI runner; no screen access is needed.
+/// `GeoSwitch --render-screenshots DIR` renders the real SwiftUI panel with demo data (light and dark)
+/// as a three-panel hero image and exits. Used to produce the README screenshots on a CI runner; no screen access is needed.
 @MainActor
 enum ScreenshotRenderer {
     static func run(directory: String) {
@@ -12,31 +12,27 @@ enum ScreenshotRenderer {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        let scenarios: [(name: String, model: AppModel)] = [
-            ("allowed", AppModel(demoStatus: demoStatus(blocked: false), events: demoEvents, proxyWarning: nil)),
-            ("blocked", AppModel(demoStatus: demoStatus(blocked: true), events: demoEvents, proxyWarning: nil)),
-        ]
-        for (name, model) in scenarios {
-            for dark in [false, true] {
-                render(model: model, dark: dark, to: "\(directory)/\(name)-\(dark ? "dark" : "light").png")
-            }
+        let allowed = AppModel(demoStatus: demoStatus(blocked: false), events: demoEvents, proxyWarning: nil)
+        let blocked = AppModel(demoStatus: demoStatus(blocked: true), events: demoEvents, proxyWarning: nil)
+        for dark in [false, true] {
+            let hero = HeroView(dark: dark, left: allowed, middle: blocked, right: allowed)
+            render(hero, width: 1500, dark: dark, to: "\(directory)/hero-\(dark ? "dark" : "light").png")
         }
         NSApp.terminate(nil)
     }
 
-    private static func render(model: AppModel, dark: Bool, to path: String) {
+    private static func render<V: View>(_ root: V, width: CGFloat, dark: Bool, to path: String) {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let root = MainView(model: model, scrolling: false).frame(width: 720)
-        let hosting = NSHostingView(rootView: root)
+        let hosting = NSHostingView(rootView: root.frame(width: width))
         hosting.appearance = appearance
-        let height = max(hosting.fittingSize.height, 600)
-        let size = NSSize(width: 720, height: height)
+        let height = max(hosting.fittingSize.height, 400)
+        let size = NSSize(width: width, height: height)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = appearance
         window.contentView = hosting
         defer { window.orderOut(nil) }
         hosting.frame = NSRect(origin: .zero, size: size)
-        // Key (and active) so controls draw with the accent colour instead of the inactive grey; kept far off-screen.
+        // Kept far off-screen; the app draws its own switches and sliders, so no active-window state is needed.
         window.setFrameOrigin(NSPoint(x: -30000, y: 0))
         window.makeKeyAndOrderFront(nil)
         hosting.layoutSubtreeIfNeeded()
@@ -84,5 +80,35 @@ enum ScreenshotRenderer {
             LogEvent(id: 3, date: now.addingTimeInterval(-600), kind: .blocked, message: "Blocked 3 domains. Cloudflare (IPv4) reports RU: RU is on your block list.", notify: true),
             LogEvent(id: 4, date: now.addingTimeInterval(-120), kind: .unblocked, message: "Unblocked. DE is not on your block list.", notify: true),
         ]
+    }
+}
+
+/// Three real panels on a soft gradient, for the README.
+struct HeroView: View {
+    let dark: Bool
+    let left: AppModel
+    let middle: AppModel
+    let right: AppModel
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: dark ? [Color(red: 0.05, green: 0.08, blue: 0.20), Color(red: 0.16, green: 0.18, blue: 0.42), Color(red: 0.20, green: 0.14, blue: 0.38)]
+                             : [Color(red: 0.80, green: 0.88, blue: 1.00), Color(red: 0.74, green: 0.90, blue: 0.93), Color(red: 0.82, green: 0.80, blue: 1.00)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+            HStack(alignment: .top, spacing: 36) {
+                framed(MainView(model: left, tab: .countries, scrolling: false))
+                framed(MainView(model: middle, tab: .domains, scrolling: false)).padding(.top, 36)
+                framed(MainView(model: right, tab: .options, scrolling: false))
+            }
+            .padding(.horizontal, 64).padding(.vertical, 72)
+        }
+    }
+
+    private func framed<V: View>(_ v: V) -> some View {
+        v.frame(width: 440)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .shadow(color: .black.opacity(dark ? 0.5 : 0.18), radius: 28, y: 14)
     }
 }
