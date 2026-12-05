@@ -332,7 +332,7 @@ final class Engine {
         let (wasBlocking, wasPrecaution, hadToken, fwActive) = withLock { (state.blocking, state.precautionary, state.pfToken != nil, firewallActive) }
         // Even when nothing should be blocked, make sure no stale section or rule survived (crash, manual edits).
         if wasBlocking || force || hosts.hasBlock() { syncHosts(domains: []) }
-        if wasBlocking || force || hadToken || fwActive { releaseFirewall() }
+        if wasBlocking || force || hadToken || fwActive { releaseFirewall(force: true) }
         withLock {
             if wasBlocking {
                 state.blocking = false
@@ -417,7 +417,11 @@ final class Engine {
         firewallActiveSet(true)
     }
 
-    private func releaseFirewall() {
+    /// Removes our pf rules and releases our reference. Without `force` this is a no-op when nothing is active,
+    /// so it can be called every cycle without spawning pfctl.
+    private func releaseFirewall(force: Bool = false) {
+        let active = withLock { state.pfToken != nil || firewallActive }
+        guard force || active else { return }
         pf.flush()
         let token = withLock { state.pfToken }
         if let token { pf.release(token: token) }

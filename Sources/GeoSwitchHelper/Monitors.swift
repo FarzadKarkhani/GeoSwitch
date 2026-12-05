@@ -29,6 +29,7 @@ final class PowerMonitor {
             return
         }
         IONotificationPortSetDispatchQueue(port, queue)
+        Log.write("registered for sleep/wake notifications")
     }
 
     private func handle(_ type: UInt32, _ arg: UnsafeMutableRawPointer?) {

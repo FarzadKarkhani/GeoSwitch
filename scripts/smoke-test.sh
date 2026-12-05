@@ -194,6 +194,11 @@ sleep 12
 check "stays unblocked (protection is off)" not_blocking
 check "hosts still pristine after a full check cycle" hosts_pristine
 
+step "helper log (informational)"
+sudo tail -n 25 /var/log/geoswitch-helper.log 2>/dev/null || echo "(no log)"
+sudo grep -q "registered for sleep/wake notifications" /var/log/geoswitch-helper.log 2>/dev/null \
+  && echo "  info - sleep/wake notifications registered" || echo "  info - sleep/wake registration not confirmed in the log (timer fallback is used)"
+
 step "recovery script: --uninstall"
 "$CTL" set-config --protection on --mode allow-only --countries KP --fail-closed on >/dev/null || fail "set-config"
 wait_for 90 "blocked again" is_blocking
