@@ -62,7 +62,7 @@ On macOS 15 and later the old right-click › Open shortcut no longer bypasses G
 
 The first time you open GeoSwitch, the window shows **Install helper…**. Click it:
 
-1. macOS asks for your **administrator password**. This is the standard system prompt; GeoSwitch never sees the password.
+1. macOS asks for your **administrator password**. This is the standard system prompt (it may be titled *osascript wants to make changes*, because the install script is run through macOS's own `osascript`); GeoSwitch never sees the password.
 2. The installer copies the helper to root-owned locations and starts it as a LaunchDaemon (see [Architecture](#architecture-and-security)).
 3. macOS 13 and later may show a *"Background Items Added"* notification. Leave it allowed. If you ever switch it off in **System Settings › General › Login Items & Extensions**, the helper will not start; switch it on again.
 

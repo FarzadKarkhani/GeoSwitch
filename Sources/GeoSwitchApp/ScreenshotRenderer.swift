@@ -8,6 +8,10 @@ import GeoSwitchCore
 enum ScreenshotRenderer {
     static func run(directory: String) {
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        // A regular, active app so that controls draw in their active (accent colour) state.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         let scenarios: [(name: String, model: AppModel)] = [
             ("allowed", AppModel(demoStatus: demoStatus(blocked: false), events: demoEvents, proxyWarning: nil)),
             ("blocked", AppModel(demoStatus: demoStatus(blocked: true), events: demoEvents, proxyWarning: nil)),
