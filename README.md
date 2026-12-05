@@ -8,7 +8,7 @@ It is built for personal use: no accounts, no servers, no telemetry. The only ne
 | :---: | :---: |
 | ![Window, not blocking](docs/screenshots/allowed-light.png) | ![Window, blocking](docs/screenshots/blocked-dark.png) |
 
-*The screenshots are rendered by the app's real SwiftUI views with demo data (see [Screenshots](#screenshots)).*
+*The screenshots are rendered by the app's real SwiftUI views on a CI runner, with demo data (see [Screenshots](#screenshots)). Because they are drawn headlessly, window controls such as the switches appear in their inactive grey; in the running app they use the normal active colours. The menu bar item is not part of them.*
 
 ## What it does
 
